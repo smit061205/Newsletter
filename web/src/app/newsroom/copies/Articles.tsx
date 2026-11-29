@@ -30,6 +30,9 @@ export const mixesOf = (a: Art) => [filled(a.titles).length, filled(a.decks).len
 const SHARP_WIDTH = 720;
 const widthOf = (src: string) => new Promise<number>((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = src; });
 
+/** The most photos the paper's own article takes: the most the layout sets side by side. */
+export const PAPER_PHOTOS = 4;
+
 export function Articles({ arts, onChange, disabled, count, single }: { arts: Art[]; onChange: (a: Art[]) => void; disabled: boolean; count: number;
   /** the day's paper: one title, sub-heading, text and photo to an article */
   single?: boolean }) {
@@ -84,9 +87,10 @@ export function Articles({ arts, onChange, disabled, count, single }: { arts: Ar
                               onClick={() => set(i, { ...a, pics: a.pics.filter((_, j) => j !== k) })}>{t("copies.extra.removeItem")}</Button>
                     </div>
                   ))}
-                  {!(single && a.pics.length) && <label className={s.drop} style={{ padding: 8, width: 120 }}>
+                  {/* (the paper's own article: up to 3, printed side by side -- the developer, 29 Nov: "i want to add multiple images") */}
+                  {!(single && a.pics.length >= PAPER_PHOTOS) && <label className={s.drop} style={{ padding: 8, width: 120 }}>
                     {Icon.image()}<div>{t("copies.extra.pick")}</div>
-                    <input type="file" accept="image/jpeg,image/png" multiple={!single} disabled={disabled} aria-label={t("copies.extra.pick")}
+                    <input type="file" accept="image/jpeg,image/png" multiple disabled={disabled} aria-label={t("copies.extra.pick")}
                            onChange={async (e) => {
                              const files = [...(e.target.files ?? [])]; e.target.value = "";
                              const got: Pic[] = await Promise.all(files.map(async (picked) => {
@@ -96,7 +100,8 @@ export function Articles({ arts, onChange, disabled, count, single }: { arts: Ar
                                const preview = URL.createObjectURL(f);
                                return { file: f, preview, small: (await widthOf(preview)) < SHARP_WIDTH };
                              }));
-                             set(i, { ...a, pics: [...a.pics, ...got] });
+                             const pics = [...a.pics, ...got];
+                             set(i, { ...a, pics: single ? pics.slice(0, PAPER_PHOTOS) : pics });
                            }} />
                   </label>}
                 </div>

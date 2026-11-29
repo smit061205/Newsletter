@@ -1,7 +1,7 @@
 // The editor's own articles in the day's paper, word for word (28 Oct: the
 // same as the copies' articles, editorial/copies.ts, for the paper itself).
-// Each has its title, sub-heading, text and photo; given more than one of
-// any, the paper prints the first. They're kept beside the day's photos
+// Each has its title, sub-heading, text and photos (up to four, side by side or two above two);
+// given more than one title, sub-heading or text, the paper prints the first. They're kept beside the day's photos
 // (media/<date>/articles.json) and go into the paper as stories of their own:
 // never reworded, cut, held back or left without their photo (store.ts
 // wordForWord, alwaysPrinted). The copies have their own; so does each sister paper
@@ -90,12 +90,18 @@ export async function savePaperArticles(date: string, articles: Article[], siste
 export const unmarked = (t: string) => t.replace(/[*~]/g, "").replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s).,:;!?])/gu, "$1$2")
   .split("\n").filter((l) => !/^[\s.…_\-–—=]+$/.test(l) || !l.trim()).join("\n");
 
+/** The most photos the paper prints with one of the editor's own articles (side by side). */
+const PAPER_PHOTOS = 4;
+
 export function paperArticleStories(date: string): Story[] {
   return paperArticles(date).map((a, i) => {
     const body = unmarked(a.bodies[0] ?? "").split(/\n+/).map((p) => p.trim()).filter(Boolean).join("\n\n");
-    const photo = a.photos[0] ?? null;
+    // (all its photos, up to four (two above two), as a copy's article prints them -- 29 Nov, the developer:
+    // "i want to add multiple images to the articles"; the layout sets as many as the story's length carries)
+    const photos = a.photos.slice(0, PAPER_PHOTOS);
+    const photo = photos[0] ?? null;
     return { id: `z-paper-${i + 1}`, releaseId: null, date, kicker: "", headline: unmarked(a.titles[0] ?? "").trim(), deck: unmarked(a.decks[0] ?? "").trim(),
-             bodies: { long: body, medium: body, short: body }, priority: 2, page: null, photo, photos: photo ? [photo] : [], caption: "",
+             bodies: { long: body, medium: body, short: body }, priority: 2, page: null, photo, photos, caption: "",
              source: "fixed:paper", model: "as-is", needsReview: false };
   });
 }
