@@ -1,6 +1,6 @@
 // The editor's own articles in the day's paper, word for word (28 Oct: the
 // same as the copies' articles, editorial/copies.ts, for the paper itself).
-// Each has its title, sub-heading, text and photos (up to three, side by side);
+// Each has its title, sub-heading, text and photos (up to four, side by side or two above two);
 // given more than one title, sub-heading or text, the paper prints the first. They're kept beside the day's photos
 // (media/<date>/articles.json) and go into the paper as stories of their own:
 // never reworded, cut, held back or left without their photo (store.ts
@@ -91,12 +91,12 @@ export const unmarked = (t: string) => t.replace(/[*~]/g, "").replace(/(^|[\s(])
   .split("\n").filter((l) => !/^[\s.…_\-–—=]+$/.test(l) || !l.trim()).join("\n");
 
 /** The most photos the paper prints with one of the editor's own articles (side by side). */
-const PAPER_PHOTOS = 3;
+const PAPER_PHOTOS = 4;
 
 export function paperArticleStories(date: string): Story[] {
   return paperArticles(date).map((a, i) => {
     const body = unmarked(a.bodies[0] ?? "").split(/\n+/).map((p) => p.trim()).filter(Boolean).join("\n\n");
-    // (all its photos, up to three side by side, as a copy's article prints them -- 29 Nov, the developer:
+    // (all its photos, up to four (two above two), as a copy's article prints them -- 29 Nov, the developer:
     // "i want to add multiple images to the articles"; the layout sets as many as the story's length carries)
     const photos = a.photos.slice(0, PAPER_PHOTOS);
     const photo = photos[0] ?? null;

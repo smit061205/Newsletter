@@ -31,7 +31,7 @@ const SHARP_WIDTH = 720;
 const widthOf = (src: string) => new Promise<number>((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = src; });
 
 /** The most photos the paper's own article takes: the most the layout sets side by side. */
-export const PAPER_PHOTOS = 3;
+export const PAPER_PHOTOS = 4;
 
 export function Articles({ arts, onChange, disabled, count, single }: { arts: Art[]; onChange: (a: Art[]) => void; disabled: boolean; count: number;
   /** the day's paper: one title, sub-heading, text and photo to an article */

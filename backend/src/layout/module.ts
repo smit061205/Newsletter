@@ -149,6 +149,13 @@ async function photoRows(story: Story, cols: number, y: number, m: Measurer): Pr
   const theirs = wordForWord(story);
   // (each photo at least PHOTO.minCols wide: as many as the width takes; three that won't go together, two)
   const out: { elements: Element[]; bottom: number }[] = [];
+  // (the editor's own article with four photos: two above two, 29 Nov -- four in a row would take the full width)
+  const photos = story.photos ?? [];
+  if (theirs && photos.length >= 4) {
+    const top = await photoRow(story, photos.slice(0, 2), cols, y, m, theirs);
+    const below = top && await photoRow(story, photos.slice(2, 4), cols, top.bottom - GAP.afterCaption, m, theirs, 2);
+    if (top && below) out.push({ elements: [...top.elements, ...below.elements], bottom: below.bottom });
+  }
   for (let n = Math.min(theirs ? 3 : 2, Math.floor(cols / PHOTO.minCols)); n >= 2; n--) {
     const row = await photoRow(story, (story.photos ?? []).slice(0, n), cols, y, m, theirs);
     if (row) out.push(row);
@@ -156,7 +163,7 @@ async function photoRows(story: Story, cols: number, y: number, m: Measurer): Pr
   return out;
 }
 
-async function photoRow(story: Story, urls: string[], cols: number, y: number, m: Measurer, theirs: boolean): Promise<{ elements: Element[]; bottom: number } | null> {
+async function photoRow(story: Story, urls: string[], cols: number, y: number, m: Measurer, theirs: boolean, first = 0): Promise<{ elements: Element[]; bottom: number } | null> {
   if (urls.length < 2 || cols < 4) return null;
   const parts: { k: number; x: number }[] = [];
   for (let i = 0, at = 0; i < urls.length; i++) {
@@ -174,7 +181,7 @@ async function photoRow(story: Story, urls: string[], cols: number, y: number, m
   if (naturals.some((n) => h < n * (1 - (theirs ? 0.25 : PHOTO.maxCrop))) || h < PHOTO.minHeight) return null;
   if (parts.some((p, i) => sizes[i]!.width / (spanWidth(p.k) / 300) < (theirs && neverSharp(sizes[i]!.width) ? PHOTO.minPpi * 0.6 : PHOTO.minPpi))) return null;
   return {
-    elements: parts.map((p, i) => ({ id: `${story.id}-photo${i}`, kind: "image" as const, articleId: story.id,
+    elements: parts.map((p, i) => ({ id: `${story.id}-photo${first + i}`, kind: "image" as const, articleId: story.id,
                                      x: r1(p.x), y: r1(y), width: r1(spanWidth(p.k)), height: r1(h), url: urls[i], fit: "cover" as const })),
     bottom: y + h + GAP.afterPhoto + GAP.afterCaption,
   };
