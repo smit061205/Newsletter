@@ -70,7 +70,7 @@ export type Shuffle = "keepLead" | "anywhere" | "samePage";
 /** Another paper's design for a copy: one PDF, its title, headers and footer on its pages (backend/src/export/designs.ts). */
 export interface PaperDesign { id: string; /** the file it came from */ name: string; pages: number;
   /** what fitting it to the paper's pages does (backend export/fit.ts): its page trimmed (from its size, mm), its title or footer moved or made smaller */
-  fitted?: { trimmed?: [number, number]; title?: "lifted" | "smaller"; footer?: "lowered" | "smaller" } }
+  fitted?: { trimmed?: [number, number]; title?: "lifted" | "smaller"; footer?: "lowered" | "smaller"; larger?: boolean } }
 export interface PaperDesigns { designs: PaperDesign[]; /** copy number -> design id */ copies: Record<string, string> }
 export interface CopiesRun { kind: "copies" | "editions"; date: string; count: number; reword: Reword; shuffle: Shuffle; lang: PaperLang;
   /** copies of the 8-page paper */

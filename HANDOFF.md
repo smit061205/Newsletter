@@ -13,7 +13,7 @@ technical manual) as needed.
 ## State on 4 November 2026 (read this first)
 
 Written for the next Claude Code session, on another Claude account, which has none of the earlier
-conversations. **Latest release: v1.1.127** (3 Dec: a copy's paper's design is fitted to the paper's pages as it's laid: one drawn on a larger page, like Gandhinagar Galax's 400 x 540 mm, trimmed to 390 x 525 with nothing scaled; a title that reaches the stories lifted or made smaller; a last-page footer hidden under them lowered or made smaller; the Copies screen says what was done). The website's GitHub repository was disabled on 27 Nov and its jobs are off (website repo HANDOFF); its Aavtikal fix waits on branch aavtikal-no-wikipedia there. Work happens on branch
+conversations. **Latest release: v1.1.128** (3 Dec: a front page whose design's title ends well above the stories, like Patnagar Prabhat's 12 mm gap, has its name made larger to fill it, the date strip under it moved down to meet the stories; the layout untouched; on top of v1.1.127's fitting: a larger design page trimmed to 390 x 525, a title reaching the stories lifted or made smaller, a last-page footer under them lowered or made smaller). The website's GitHub repository was disabled on 27 Nov and its jobs are off (website repo HANDOFF); its Aavtikal fix waits on branch aavtikal-no-wikipedia there. Work happens on branch
 `feat/third-engine`, merged to `main` with `--no-ff` after the checks, then tagged (§5, CLAUDE.md).
 
 **The title's date and અંક changed after the paper is made** (13 Nov, v1.1.100; the developer: "give

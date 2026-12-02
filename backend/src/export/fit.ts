@@ -7,7 +7,10 @@
 //   and, as far as it can be, its titles clear of the stories and its footer under them;
 // - a title (or page header) that still reaches the stories is lifted to end 2 mm above them, and made
 //   smaller only as far as the page's top won't let it rise;
-// - a footer on the last page reaching up into the stories is lowered, or made smaller, the same way.
+// - a footer on the last page reaching up into the stories is lowered, or made smaller, the same way;
+// - a front page's title ending well above the stories has its name made larger to fill the gap, what's
+//   under the name moved down with it, the stories' room left as it is (the developer, 3 Dec: "can't you
+//   extend the title instead? don't touch the layout": Patnagar Prabhat's ended 12.5 mm above them).
 // The design's file is kept as it was; it's fitted each time it's laid (export/designs.ts).
 import type { PDFDocument, PDFPage } from "pdf-lib";
 import { bandOf } from "../chrome/chrome.ts";
@@ -16,6 +19,12 @@ import { marks, type Mark } from "./reach.ts";
 const MM = 72 / 25.4;
 /** A title ends this far above the stories (as the other papers' do). */
 const CLEAR = 2 * MM;
+/** A front page's title ending further than this above that line has its name made larger. */
+const GAP = 3 * MM;
+/** A name is this tall at the least (smaller marks are lines of text, not a paper's name). */
+const NAME = 8 * MM;
+/** A name is made larger by half at the most. */
+const GROW = 1.5;
 /** A footer starts this far below them. */
 const UNDER = 1 * MM;
 /** The least room a title or footer keeps from the page's edge. */
@@ -26,16 +35,22 @@ const JOINED = 6 * MM;
 /** Where a design page is drawn: drawPage's box, in the copy page's points from its foot. */
 export interface Place { x: number; y: number; width: number; height: number }
 /** The stories' room on a copy page, points from its top; the last page has the paper's footer. */
-export interface Room { top: number; bottom: number; last: boolean }
+export interface Room { top: number; bottom: number; first: boolean; last: boolean }
+/** A band across the copy page (points from its top) and where the design is drawn in it. */
+export interface Piece { place: Place; top: number; bottom: number }
 /** What fitting does to a design, for the newsroom to say: its page trimmed (from its size, mm), its
- * title lifted or made smaller, its footer lowered or made smaller. */
-export interface Fitted { trimmed?: [number, number]; title?: "lifted" | "smaller"; footer?: "lowered" | "smaller" }
+ * title lifted or made smaller, its footer lowered or made smaller, its front page's name made larger.
+ * `v`: the fitting it was reckoned with (designs reckoned with an older one are reckoned again). */
+export interface Fitted {
+  trimmed?: [number, number]; title?: "lifted" | "smaller"; footer?: "lowered" | "smaller"; larger?: boolean; v?: number;
+}
+export const FIT_VERSION = 2;
 
 /** Copy page `n` of `total`'s room for its stories, the page `H` points tall. */
 export function roomOf(n: number, total: number, H: number): Room {
   const band = bandOf(n, total);
   const k = H / band.page.height;
-  return { top: band.top * k, bottom: band.bottom * k, last: n === total };
+  return { top: band.top * k, bottom: band.bottom * k, first: n === 1, last: n === total };
 }
 
 const union = (a: Mark, b: Mark): Mark => ({
@@ -127,18 +142,61 @@ export function placeOf(box: { width: number; height: number }, W: number, H: nu
 const scaleAbout = (p: Place, ax: number, ay: number, f: number): Place =>
   ({ x: ax + (p.x - ax) * f, y: ay + (p.y - ay) * f, width: p.width * f, height: p.height * f });
 
-/** Where design page `from` is drawn on a W x H copy page with `room` for its stories: for the band above
- * them (`head`) and below them (`foot`), and what was done to it. */
+/** A front page's title that ends more than GAP above the stories, its name made larger to fill the
+ * gap: the band across the page the name stands in drawn `f` times its size about the name's middle,
+ * what's above it as it was, what's below it moved down as far as the name grew. Null where that can't be
+ * done cleanly: no name (a mark NAME tall), something beside the name reaching above or below it, or
+ * the name already near the page's sides. `on`: the design's marks where `base` lays them. */
+function grown(on: Mark[], W: number, H: number, room: Room, base: Place): Piece[] | null {
+  const head = on.filter((m) => m.top < room.top && m.bottom > 0 && m.bottom - m.top < H / 4);
+  if (!head.length) return null;
+  const gap = room.top - CLEAR - Math.max(...head.map((m) => m.bottom));
+  if (gap < GAP) return null;
+  // (the name: the tallest mark, with what stands beside it -- each of its letters, a line by it)
+  const tallest = head.reduce((a, b) => (b.bottom - b.top > a.bottom - a.top ? b : a));
+  if (tallest.bottom - tallest.top < NAME) return null;
+  let name = tallest, group: Mark[] = [];
+  for (let n = -1; n !== group.length; ) {
+    n = group.length;
+    group = head.filter((m) => Math.min(m.bottom, name.bottom) - Math.max(m.top, name.top) >= 0.5 * (m.bottom - m.top));
+    name = group.reduce(union, tallest);
+  }
+  const rest = head.filter((m) => !group.includes(m));
+  const above = rest.filter((m) => m.bottom <= name.top), below = rest.filter((m) => m.top >= name.bottom);
+  if (above.length + below.length < rest.length) return null;
+  const b0 = (Math.max(0, ...above.map((m) => m.bottom)) + name.top) / 2;
+  const b1 = below.length ? (name.bottom + Math.min(...below.map((m) => m.top))) / 2 : name.bottom + 1 * MM;
+  // (nothing else crosses the band: a frame round the page, a rule down its side)
+  if (on.some((m) => !group.includes(m) && m.top < b1 && m.bottom > b0)) return null;
+  // (the name kept EDGE from the page's sides)
+  const cx = (name.left + name.right) / 2;
+  let f = Math.min(GROW, 1 + gap / (b1 - b0));
+  for (const m of group) {
+    if (m.left < cx) f = Math.min(f, (cx - EDGE) / (cx - m.left));
+    if (m.right > cx) f = Math.min(f, (W - EDGE - cx) / (m.right - cx));
+  }
+  if (f < 1.03) return null;
+  const grew = (f - 1) * (b1 - b0);
+  return [
+    { place: base, top: 0, bottom: b0 },
+    { place: scaleAbout(base, cx, H - b0, f), top: b0, bottom: b1 + grew },
+    { place: { ...base, y: base.y - grew }, top: b1 + grew, bottom: room.top },
+  ];
+}
+
+/** Where design page `from` is drawn on a W x H copy page with `room` for its stories: in the bands above
+ * them (`head`, the band's top to its bottom) and below them (`foot`), and what was done to it. */
 export function fitPage(from: PDFPage, W: number, H: number, room: Room, trim: { dx: number; dy: number } | null):
-  { head: Place; foot: Place; fitted: Fitted } {
+  { head: Piece[]; foot: Place; fitted: Fitted } {
   const box = from.getCropBox();
   const base = placeOf(box, W, H, trim);
   const fitted: Fitted = {};
   let head = base, foot = base;
+  const whole = (p: Place): Piece[] => [{ place: p, top: 0, bottom: room.top }];
   const ms = marks(from);
-  if (!ms) return { head, foot, fitted };
+  if (!ms) return { head: whole(head), foot, fitted };
   const sx = base.width / box.width, sy = base.height / box.height, top0 = H - (base.y + base.height);
-  const on = ms.map((m) => ({ top: top0 + m.top * sy, bottom: top0 + m.bottom * sy, left: base.x + m.left * sx, right: base.x + m.right * sx }));
+  const on = ms.map((m) => ({ ...m, top: top0 + m.top * sy, bottom: top0 + m.bottom * sy, left: base.x + m.left * sx, right: base.x + m.right * sx }));
   const h = headOf(on, H);
   if (h && h.bottom > room.top) {
     const want = room.top - CLEAR;
@@ -163,7 +221,9 @@ export function fitPage(from: PDFPage, W: number, H: number, room: Room, trim: {
       fitted.footer = f < 1 ? "smaller" : "lowered";
     }
   }
-  return { head, foot, fitted };
+  const pieces = room.first && !fitted.title ? grown(on, W, H, room, base) : null;
+  if (pieces) fitted.larger = true;
+  return { head: pieces ?? whole(head), foot, fitted };
 }
 
 /** What fitting does to design `src` on a W x H paper of its own number of pages: for the newsroom. */
@@ -171,7 +231,7 @@ export function fittedOf(src: PDFDocument, W: number, H: number): Fitted {
   const pages = src.getPages();
   const rooms = pages.map((_, j) => roomOf(j + 1, pages.length, H));
   const trim = trimOf(src, W, H, rooms);
-  const out: Fitted = {};
+  const out: Fitted = { v: FIT_VERSION };
   if (trim) {
     const b = pages[0].getCropBox();
     out.trimmed = [Math.round(b.width / MM), Math.round(b.height / MM)];
@@ -180,6 +240,7 @@ export function fittedOf(src: PDFDocument, W: number, H: number): Fitted {
     const { fitted } = fitPage(p, W, H, rooms[j], trim);
     if (fitted.title && out.title !== "smaller") out.title = fitted.title;
     if (fitted.footer && out.footer !== "smaller") out.footer = fitted.footer;
+    if (fitted.larger) out.larger = true;
   }
   return out;
 }

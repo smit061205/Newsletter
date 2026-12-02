@@ -45,6 +45,7 @@ export function Designs({ designs, onChange, run, date, nameOf }:
     ...(f?.trimmed ? [t("design.fit.trimmed", { w: num(lang, f.trimmed[0]), h: num(lang, f.trimmed[1]) })] : []),
     ...(f?.title && (small || f.title === "smaller") ? [t(`design.fit.title.${f.title}`)] : []),
     ...(f?.footer && (small || f.footer === "smaller") ? [t(`design.fit.footer.${f.footer}`)] : []),
+    ...(f?.larger ? [t("design.fit.larger")] : []),
   ];
   const byId = new Map(designs.designs.map((d) => [d.id, d]));
   const pagesOf = (n: number) => run?.files.find((f) => f.n === n)?.pages ?? run?.files[0]?.pages ?? 4;
