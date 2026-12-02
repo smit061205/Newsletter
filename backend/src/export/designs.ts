@@ -17,7 +17,7 @@ import { PAGE_SIZE } from "../chrome/chrome.ts";
 import { DATA_DIR, ROOT } from "../config.ts";
 import { PT } from "../layout/typography.ts";
 import { printedDate } from "../profile.ts";
-import { fitPage, fittedOf, roomOf, trimOf, type Fitted } from "./fit.ts";
+import { FIT_VERSION, fitPage, fittedOf, roomOf, trimOf, type Fitted } from "./fit.ts";
 import { redate } from "./redate.ts";
 
 
@@ -60,15 +60,15 @@ export async function designsOf(): Promise<Designs> {
 /** The paper's page, in points. */
 const PAPER = { width: PAGE_SIZE.width / PT, height: PAGE_SIZE.height / PT };
 
-/** The designs, each checked against the paper's pages: those added before the check (3 Dec) are checked
- * now, once. */
+/** The designs, each checked against the paper's pages: those added before the check (3 Dec), or checked
+ * by an older one, are checked now, once. */
 export async function checkedDesigns(): Promise<Designs> {
   const d = await designsOf();
   let changed = false;
   for (const x of d.designs) {
-    if (x.fitted || !existsSync(fileOf(x.id))) continue;
+    if ((x.fitted && (x.fitted.v ?? 1) >= FIT_VERSION) || !existsSync(fileOf(x.id))) continue;
     const doc = await PDFDocument.load(await readFile(fileOf(x.id)), { ignoreEncryption: true }).catch(() => null);
-    x.fitted = doc ? fittedOf(doc, PAPER.width, PAPER.height) : {};
+    x.fitted = doc ? fittedOf(doc, PAPER.width, PAPER.height) : { v: FIT_VERSION };
     changed = true;
   }
   if (changed) await save(d);
@@ -224,7 +224,8 @@ export async function setTitles(date: string, want: { date?: string; issues?: Re
 
 /** `pdf` (a copy, print or CorelDRAW) with `design`'s pages laid over its own,
  * page for page, fitted to them (export/fit.ts: trimmed if larger, a title or
- * footer that reaches the stories moved clear of them) -- shown only above and
+ * footer that reaches the stories moved clear of them, a front page's name made
+ * larger to meet them) -- shown only above and
  * below where the copy's stories go (27 Oct: a paper's PageMaker design carried
  * a white box that, laid over the copy, blanked the foot of page 3's first
  * columns; laid under, the print PDF's white page hid the design). */
@@ -247,9 +248,12 @@ export async function withDesign(pdf: Uint8Array, design: Design, date?: string,
     // the room outside the stories: the band above them and the band below
     const room = roomOf(i + 1, count, H);
     const { head, foot } = fitPage(from, W, H, room, trim && W === first.width && H === first.height ? trim : null);
-    page.pushOperators(pushGraphicsState(), rectangle(0, H - room.top, W, room.top), clip(), endPath());
-    page.drawPage(art, head);
-    page.pushOperators(popGraphicsState());
+    // (above them in one band, or a front page's name made larger in three: export/fit.ts grown)
+    for (const p of head) {
+      page.pushOperators(pushGraphicsState(), rectangle(0, H - p.bottom, W, p.bottom - p.top), clip(), endPath());
+      page.drawPage(art, p.place);
+      page.pushOperators(popGraphicsState());
+    }
     page.pushOperators(pushGraphicsState(), rectangle(0, 0, W, H - room.bottom), clip(), endPath());
     page.drawPage(art, foot);
     page.pushOperators(popGraphicsState());
