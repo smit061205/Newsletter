@@ -13,14 +13,13 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { clip, endPath, PDFDocument, popGraphicsState, pushGraphicsState, rectangle } from "pdf-lib";
-import { bandOf } from "../chrome/chrome.ts";
+import { PAGE_SIZE } from "../chrome/chrome.ts";
 import { DATA_DIR, ROOT } from "../config.ts";
+import { PT } from "../layout/typography.ts";
 import { printedDate } from "../profile.ts";
-import { reachBelow } from "./reach.ts";
+import { fitPage, fittedOf, roomOf, trimOf, type Fitted } from "./fit.ts";
 import { redate } from "./redate.ts";
 
-/** A millimetre, in a PDF's points. */
-const MM = 72 / 25.4;
 
 export const DESIGNS_DIR = DATA_DIR ? path.join(DATA_DIR, "designs") : path.join(ROOT, "backend", "data", "designs");
 const LIST = path.join(DESIGNS_DIR, "pool.json");
@@ -33,6 +32,8 @@ export interface Design {
   pages: number;
   /** the issue numbers (અંક) the editor gave it, each counting on for the days after (14 Nov) */
   issueFrom?: { printed: string; number: number }[];
+  /** what fitting it to the paper's pages does (export/fit.ts), checked as it's added (3 Dec) */
+  fitted?: Fitted;
 }
 export interface Designs {
   designs: Design[];
@@ -55,6 +56,24 @@ export async function designsOf(): Promise<Designs> {
   if (!existsSync(LIST)) return { designs: [], copies: {} };
   return JSON.parse(await readFile(LIST, "utf8")) as Designs;
 }
+
+/** The paper's page, in points. */
+const PAPER = { width: PAGE_SIZE.width / PT, height: PAGE_SIZE.height / PT };
+
+/** The designs, each checked against the paper's pages: those added before the check (3 Dec) are checked
+ * now, once. */
+export async function checkedDesigns(): Promise<Designs> {
+  const d = await designsOf();
+  let changed = false;
+  for (const x of d.designs) {
+    if (x.fitted || !existsSync(fileOf(x.id))) continue;
+    const doc = await PDFDocument.load(await readFile(fileOf(x.id)), { ignoreEncryption: true }).catch(() => null);
+    x.fitted = doc ? fittedOf(doc, PAPER.width, PAPER.height) : {};
+    changed = true;
+  }
+  if (changed) await save(d);
+  return d;
+}
 async function save(d: Designs) {
   await mkdir(DESIGNS_DIR, { recursive: true });
   await writeFile(LIST, JSON.stringify(d, null, 1));
@@ -68,7 +87,7 @@ export async function addDesign(name: string, pdf: Uint8Array): Promise<Designs>
   const id = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   await mkdir(DESIGNS_DIR, { recursive: true });
   await writeFile(fileOf(id), pdf);
-  d.designs.push({ id, name: name.slice(0, 160), pages: doc.getPageCount() });
+  d.designs.push({ id, name: name.slice(0, 160), pages: doc.getPageCount(), fitted: fittedOf(doc, PAPER.width, PAPER.height) });
   let n = 1;
   while (d.copies[String(n)]) n++;
   d.copies[String(n)] = id;
@@ -204,15 +223,18 @@ export async function setTitles(date: string, want: { date?: string; issues?: Re
 }
 
 /** `pdf` (a copy, print or CorelDRAW) with `design`'s pages laid over its own,
- * page for page: one of the page's shape over the whole page, any other fitted
- * in from the top -- shown only above and below where the copy's stories go
- * (27 Oct: a paper's PageMaker design carried a white box that, laid over the
- * copy, blanked the foot of page 3's first columns; laid under, the print PDF's
- * white page hid the design). */
+ * page for page, fitted to them (export/fit.ts: trimmed if larger, a title or
+ * footer that reaches the stories moved clear of them) -- shown only above and
+ * below where the copy's stories go (27 Oct: a paper's PageMaker design carried
+ * a white box that, laid over the copy, blanked the foot of page 3's first
+ * columns; laid under, the print PDF's white page hid the design). */
 export async function withDesign(pdf: Uint8Array, design: Design, date?: string, copy?: number): Promise<Uint8Array> {
   const doc = await PDFDocument.load(pdf, { ignoreEncryption: true });
   const src = await PDFDocument.load(date ? (await dated(design, date, { copy })).pdf : await readFile(fileOf(design.id)), { ignoreEncryption: true });
   const have = src.getPageCount(), count = doc.getPageCount();
+  const first = doc.getPage(0).getSize();
+  // (trimmed the same for all its pages, each design page with the room its own copy page would have)
+  const trim = trimOf(src, first.width, first.height, src.getPages().map((_, j) => roomOf(j + 1, have, first.height)));
   for (const [i, page] of doc.getPages().entries()) {
     // page for page; a 4-page design on the 8-page paper (4 Nov): its last page (the footer) on the last,
     // its first three on the first three, and the pages between left with the copy's own (no wrong page numbers)
@@ -223,23 +245,13 @@ export async function withDesign(pdf: Uint8Array, design: Design, date?: string,
     const art = await doc.embedPage(from, { left: crop.x, bottom: crop.y, right: crop.x + crop.width, top: crop.y + crop.height });
     const { width: W, height: H } = page.getSize();
     // the room outside the stories: the band above them and the band below
-    const band = bandOf(i + 1, doc.getPageCount());
-    const k = H / band.page.height;
-    const full = Math.abs(art.width / art.height - W / H) < 0.03;
-    const s = full ? H / art.height : Math.min(W / art.width, H / art.height);
-    const place = full ? { x: 0, y: 0, width: W, height: H } : { x: (W - art.width * s) / 2, y: H - art.height * s, width: art.width * s, height: art.height * s };
-    // a header drawn lower than the copy's room for it (22 Nov: Gandhinagar Galax's, 8 mm lower than
-    // the other papers', its lower half under the stories) is lifted to end just above them, as far as
-    // the page's top allows; the foot of the page stays where it was drawn
-    const room = (band.top * k) / s;
-    const reach = reachBelow(from, room);
-    // (ending 2 mm above them, as the other papers' do)
-    const lift = reach && reach.bottom > room + MM ? Math.max(0, Math.min(reach.bottom - room + 2 * MM, reach.top - 3 * MM)) * s : 0;
-    page.pushOperators(pushGraphicsState(), rectangle(0, H - band.top * k, W, band.top * k), clip(), endPath());
-    page.drawPage(art, { ...place, y: place.y + lift });
+    const room = roomOf(i + 1, count, H);
+    const { head, foot } = fitPage(from, W, H, room, trim && W === first.width && H === first.height ? trim : null);
+    page.pushOperators(pushGraphicsState(), rectangle(0, H - room.top, W, room.top), clip(), endPath());
+    page.drawPage(art, head);
     page.pushOperators(popGraphicsState());
-    page.pushOperators(pushGraphicsState(), rectangle(0, 0, W, H - band.bottom * k), clip(), endPath());
-    page.drawPage(art, place);
+    page.pushOperators(pushGraphicsState(), rectangle(0, 0, W, H - room.bottom), clip(), endPath());
+    page.drawPage(art, foot);
     page.pushOperators(popGraphicsState());
   }
   return doc.save();

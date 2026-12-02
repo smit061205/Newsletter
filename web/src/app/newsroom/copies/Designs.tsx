@@ -5,7 +5,7 @@
 // Downloads; copies made before (PDFs from elsewhere) can be put on theirs too
 // (backend/src/export/designs.ts).
 import { useState } from "react";
-import { call, type CopiesRun, type PaperDesigns } from "../api";
+import { call, type CopiesRun, type PaperDesign, type PaperDesigns } from "../api";
 import s from "../newsroom.module.css";
 import { num } from "../ui/format";
 import { Button, Icon, Note, useApp } from "../ui/kit";
@@ -28,6 +28,7 @@ export function copyNumberIn(name: string): number | null {
 export const designName = (name: string) => name.replace(/\.pdf$/i, "");
 
 type Old = { file: File; n: string; done?: boolean };
+type Fit = NonNullable<PaperDesign["fitted"]>;
 
 export function Designs({ designs, onChange, run, date, nameOf }:
   { designs: PaperDesigns; onChange: (d: PaperDesigns) => void; run: CopiesRun | null; date: string; nameOf: (n: number) => string }) {
@@ -37,6 +38,14 @@ export function Designs({ designs, onChange, run, date, nameOf }:
   const [saved, setSaved] = useState<{ folder: string; n: number; without: number[] } | null>(null);
   const [old, setOld] = useState<Old[]>([]);
   const [retitling, setRetitling] = useState(false);
+  // the designs just added, and what fitting them to the paper's pages does (3 Dec)
+  const [added, setAdded] = useState<{ name: string; notes: string[] }[]>([]);
+  /** What fitting design `f` does, in words; `small`: its small moves too. */
+  const fitNotes = (f: Fit | undefined, small: boolean): string[] => [
+    ...(f?.trimmed ? [t("design.fit.trimmed", { w: num(lang, f.trimmed[0]), h: num(lang, f.trimmed[1]) })] : []),
+    ...(f?.title && (small || f.title === "smaller") ? [t(`design.fit.title.${f.title}`)] : []),
+    ...(f?.footer && (small || f.footer === "smaller") ? [t(`design.fit.footer.${f.footer}`)] : []),
+  ];
   const byId = new Map(designs.designs.map((d) => [d.id, d]));
   const pagesOf = (n: number) => run?.files.find((f) => f.n === n)?.pages ?? run?.files[0]?.pages ?? 4;
   // a row for every copy made, every design and every copy given one
@@ -44,11 +53,15 @@ export function Designs({ designs, onChange, run, date, nameOf }:
   const folderName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
   const add = async (files: File[]) => {
-    setError("");
+    setError(""); setAdded([]);
     try {
       for (const [i, f] of files.entries()) {
         setBusy(t("design.adding", { done: num(lang, i + 1), total: num(lang, files.length) }));
-        onChange(await call<PaperDesigns>("/api/designs", { json: { name: f.name, base64: await toBase64(f) } }));
+        const got = await call<PaperDesigns>("/api/designs", { json: { name: f.name, base64: await toBase64(f) } });
+        onChange(got);
+        // (the newest is the one just added: what the app did to fit it)
+        const x = got.designs.at(-1);
+        if (x) setAdded((now) => [...now, { name: designName(x.name), notes: fitNotes(x.fitted, true) }]);
       }
     } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
   };
@@ -94,6 +107,11 @@ export function Designs({ designs, onChange, run, date, nameOf }:
         <input type="file" accept="application/pdf,.pdf" multiple disabled={!!busy} aria-label={t("design.drop")}
                onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; if (f.length) add(f); }} />
       </label>
+      {added.length > 0 && !busy && <div className={s.field} style={{ gap: 6 }}>
+        {added.map((a, i) => (
+          <Note key={i} tone={a.notes.length ? "warn" : "good"}><strong>{a.name}</strong>: {a.notes.length ? a.notes.join(" ") : t("design.fit.ok")}</Note>
+        ))}
+      </div>}
 
       {rows > 0 && <div className={s.field}>
         {Array.from({ length: rows }, (_, i) => i + 1).map((n) => {
@@ -113,6 +131,7 @@ export function Designs({ designs, onChange, run, date, nameOf }:
                               onClick={() => { if (window.confirm(t("design.removeConfirm", { name: designName(d.name) }))) act(() => call(`/api/designs/${d.id}`, { method: "DELETE" })); }}>{t("copies.extra.removeItem")}</Button>}
               </div>
               {d && d.pages < need && <span className={s.hint}>{t("design.pages", { has: num(lang, d.pages), need: num(lang, need) })}</span>}
+              {d && fitNotes(d.fitted, false).length > 0 && <span className={s.hint}>{fitNotes(d.fitted, false).join(" ")}</span>}
             </div>
           );
         })}

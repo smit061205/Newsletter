@@ -105,7 +105,7 @@ export async function copiesRoutes(c: Ctx) {
     const d = await import("../export/designs.ts");
     const dayOk = (x: unknown): x is string => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
     try {
-      if (req.method === "GET" && !parts[2]) return send(res, 200, await d.designsOf());
+      if (req.method === "GET" && !parts[2]) return send(res, 200, await d.checkedDesigns());
       // the date and issue numbers (અંક) on the day's copies' designs, changed by the editor (14 Nov)
       if (parts[2] === "title") {
         const date = new URL(req.url ?? "", "http://x").searchParams.get("date");
