@@ -273,7 +273,14 @@ export async function layOut(args: {
   }
   if (args.columnOnly?.length) args = { ...args, pool: args.pool.filter((x) => x.editorsColumn || !args.columnOnly!.includes(x.id)) };
   const sizeOf = async (s: Story, lead: boolean): Promise<Sized | null> => {
-    const range = await blocks.range(s, await blocks.settable(s, rankOf(s, lead)));
+    let range = await blocks.range(s, await blocks.settable(s, rankOf(s, lead)));
+    // (a customer's or the editor's article, its title as given, too long for the desk's headline rules at
+    // every width: set with its big headline where it's lightest, not left out -- 2 Dec, a 31-word title
+    // over 182 words had no setting at all and went missing from the copy, ticked "always print")
+    if (!range.length && wordForWord(s) && blocks.allowHeavy(s.id)) {
+      range = await blocks.range(s, await blocks.settable(s, rankOf(s, lead)));
+      if (range.length) log(`  ${s.id}: its title is long for its text: set with its big headline`);
+    }
     if (!range.length) return null;
     const usual = range[Math.floor(range.length / 2)];
     const w = spanOf(usual.cols);
@@ -281,6 +288,8 @@ export async function layOut(args: {
     return { story: s, min: usual.min * w + gap, max: usual.max * w + gap, mid: ((usual.min + usual.max) / 2) * w + gap };
   };
   let sized: Sized[] = [];
+  // (a story no width can set: reported left out, never lost without a word)
+  const unsized: Story[] = [];
   for (const [i, s] of args.pool.entries()) {
     let got = await sizeOf(s, i === 0);
     // (a copy's headline that no width takes: the day's paper's own, which did -- 2 Nov, his news left out of a copy)
@@ -289,7 +298,7 @@ export async function layOut(args: {
       log(`  ${s.id}: its new wording can't be set: the day's paper's own`);
       args = { ...args, pool: args.pool.map((x) => (x === s ? was : x)) };
     }
-    if (got) sized.push(got); else log(`  ${s.id}: no setting keeps the desk's rules: left out`);
+    if (got) sized.push(got); else { unsized.push(s); log(`  ${s.id}: no setting keeps the desk's rules: left out`); }
   }
   const roomAll = args.bands.reduce((t, b, i) => t + roomOf(b, args.ads.filter((a) => a.page === i + 1)), 0);
   if (args.longer && sized.reduce((a, s) => a + s.mid, 0) < roomAll * 1.02) {
@@ -297,7 +306,9 @@ export async function layOut(args: {
     const t2 = Date.now();
     await lengths(sized.map((s) => s.story), true);
     for (const s of sized) blocks.forget(s.story.id);
-    sized = (await Promise.all(sized.map((s, i) => sizeOf(s.story, i === 0)))).filter((x): x is Sized => !!x);
+    const again = await Promise.all(sized.map((s, i) => sizeOf(s.story, i === 0)));
+    unsized.push(...sized.filter((_, i) => !again[i]).map((s) => s.story));
+    sized = again.filter((x): x is Sized => !!x);
     log(`  short of copy: longer versions written (${secs(t2)}s)`);
   }
   // (how long each story may be written from its release's facts, a translated paper's too, 5 Nov)
@@ -673,7 +684,7 @@ export async function layOut(args: {
   log(`  layout: ${pages.filter(Boolean).length} of ${total} pages solved exactly (${secs(t0)}s in all)`);
   // (a page's stories, if it couldn't be laid out at all, are reported too)
   const unset = shares.flatMap((p, i) => (pages[i] ? [] : p.map((s) => s.story)));
-  return { pages, leftOut: [...held.map((s) => s.story), ...tooShort, ...unset], cost, assigned: shares.map((p) => p.map((s) => s.story)), factChecks };
+  return { pages, leftOut: [...held.map((s) => s.story), ...tooShort, ...unset, ...unsized], cost, assigned: shares.map((p) => p.map((s) => s.story)), factChecks };
 }
 
 /** Rounds of tries for a page; from LAST on, a filler slot and the nearest design if none is exact. */

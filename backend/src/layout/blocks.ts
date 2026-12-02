@@ -66,6 +66,17 @@ export class Blocks {
     this.ladders = ladders;
   }
 
+  /** Articles printed word for word whose title is too long for the desk's headline rules at every
+   * width: set anyway, where the headline takes least of the story (engine.ts sizeOf, 2 Dec). */
+  private heavyOk = new Set<string>();
+  /** Lets `id`'s big headline through; false if it already was. */
+  allowHeavy(id: string): boolean {
+    if (this.heavyOk.has(id)) return false;
+    this.heavyOk.add(id);
+    this.forget(id);
+    return true;
+  }
+
   /** A story's settings measured again (its ladder changed). */
   forget(id: string) {
     for (const k of [...this.tables.keys()]) if (k.startsWith(`${id}|`)) this.tables.delete(k);
@@ -137,6 +148,7 @@ export class Blocks {
     const top = rungs[0].words;
     const modes: PhotoMode[] = !story.photo ? [0] : (story.photos?.length ?? 0) >= 2 && cols >= 4 ? [0, 1, 2] : cols >= 2 ? [0, 1] : [0];
     const out: Option[] = [];
+    const heavy = this.heavyOk.has(story.id);
     // the rank's headline, else a step or two smaller: a short story at the
     // top of its page can't carry a lead's headline (over 30% of it)
     const sizes = [1, 0.85, 0.72];
@@ -152,11 +164,11 @@ export class Blocks {
           // (down one column too: a word wider than the column ran into the next line, 28 Oct; an article
           // printed word for word keeps its own title, however short: a sister paper's left out for one, 5 Nov)
           if (mod.displayFill < 0.97 && !wordForWord(story)) continue;
-          if (headlineHeavy(mod)) continue;
+          if (headlineHeavy(mod) && !heavy) continue;
           // a brief's headline too: at most four lines, under half the brief
           // (22 Oct: a one-column brief under a nine-line headline)
           const headLines = mod.elements.filter((e) => new RegExp(`^${story.id}-h\\d+$`).test(e.id)).length;
-          if (rank >= 5 && (headLines > (cols === 1 ? ONE_COLUMN_HEAD_LINES : 4) || mod.headlineHeight > 0.45 * mod.height)) continue;
+          if (rank >= 5 && !heavy && (headLines > (cols === 1 ? ONE_COLUMN_HEAD_LINES : 4) || mod.headlineHeight > 0.45 * mod.height)) continue;
           // (a headline down one column that runs on and on, eight lines on 30 Oct: a wider setting for that story)
           if (cols === 1 && headLines > ONE_COLUMN_HEAD_LINES) continue;
           const loose = storyLooseness(mod.elements);
@@ -176,7 +188,9 @@ export class Blocks {
             + (wordForWord(story) ? 6 * Math.max(0, 0.97 - mod.displayFill) : 0)
             // (a sub-heading too short for the width: a blank stretch after it -- 20 Nov's lead across
             // the page, its one-line sub-heading two thirds of the way; a width it fills wins)
-            + 4 * Math.max(0, DECK_FILL - (mod.deckFill ?? 1));
+            + 4 * Math.max(0, DECK_FILL - (mod.deckFill ?? 1))
+            // (a title let through as too long for its text: the setting where it takes least of the story)
+            + (heavy ? 6 * Math.max(0, mod.headlineHeight / mod.height - 0.3) : 0);
           // (a customer's photos taking more of a short article than they may: only where nothing smaller shows them)
           const over = Number.isFinite(theirShare(story, r.words)) ? mod.elements.reduce((a, e) => a + (e.kind === "image" ? e.width * e.height : 0), 0) / (mod.width * mod.height) - theirShare(story, r.words) : 0;
           const big = over > 0;
