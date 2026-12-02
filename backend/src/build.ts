@@ -835,7 +835,9 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
   for (const plan of result.plans) {
     for (const a of plan.placed) {
       const ma = a.module;
-      if (headlineHeavy(ma)) headShare.push(`p${plan.page} ${ma.story.id}`);
+      // (an article printed word for word has a heavy headline only where no width sets its title lighter:
+      // it prints so rather than not at all -- layout/blocks.ts allowHeavy, 2 Dec)
+      if (headlineHeavy(ma) && !wordForWord(ma.story)) headShare.push(`p${plan.page} ${ma.story.id}`);
       for (const b of plan.placed) {
         if (a === b) continue;
         const mb = b.module;
