@@ -53,9 +53,14 @@ export const removed = new Set<string>();
  * "૧૧૧.૭૫°" came from a system font), and taken out it would change the number's sense. */
 /** Gujarati's vowel signs and their vowels, written alone. */
 const FULL_VOWEL: Record<string, string> = { "ા": "આ", "િ": "ઇ", "ી": "ઈ", "ુ": "ઉ", "ૂ": "ઊ", "ૃ": "ઋ", "ે": "એ", "ૈ": "ઐ", "ો": "ઓ", "ૌ": "ઔ" };
+/** Marks that are never seen, which no font draws: a zero-width space, a word joiner (5 Dec: one began
+ * the third sub-heading of the editor's article 3, pasted with it, and failed copy 3's font check), the
+ * invisible operators, a byte-order mark. (The joiners ZWJ and ZWNJ are kept: they shape Gujarati's
+ * joined letters.) */
+const INVISIBLE = /[\u200B\u2060-\u2064\uFEFF]/g;
 function printableGujarati(text: string, lost?: { n: number }): string {
   const CANDRA: Record<string, string> = { "ૅ": "ે", "ૉ": "ો", "ઍ": "એ", "ઑ": "ઓ" };
-  const out = devanagariToGujarati(text)
+  const out = devanagariToGujarati(text.replace(INVISIBLE, ""))
     .replace(/\s*°\s*C\b/g, " ડિગ્રી સેલ્સિયસ").replace(/\s*°\s*F\b/g, " ડિગ્રી ફેરનહીટ").replace(/\s*°/g, " ડિગ્રી")
     // Gurmukhi lines up with Gujarati letter for letter (U+0A00 -> U+0A80)
     .replace(/[\u0A00-\u0A7F]/g, (c) => { const g = String.fromCodePoint(c.codePointAt(0)! + 0x80); return /\p{Cn}/u.test(g) ? c : g; })
@@ -114,10 +119,10 @@ export function withoutSourceTalk(text: string): string {
 
 export function normalizeText(text: string): string {
   const digits = DIGITS[profile.language.digits];
-  // no zero-width spaces (no font draws them); in Gujarati, a Devanagari
+  // no invisible marks (no font draws them: INVISIBLE); in Gujarati, a Devanagari
   // danda (। ॥, a quoted verse) ends the sentence as Gujarati prose does: "."
   // (nor an Aavtikal figure's place, "[[fig 2]]", printed as words: 28 Nov's copies; a paragraph of it alone goes)
-  let out = text.replace(/\u200b/g, "");
+  let out = text.replace(INVISIBLE, "");
   if (/વિકિપીડિયા|Wikipedia/.test(out)) out = out.replace(/(?:વિકિપીડિયા|Wikipedia)[^,.\n।]{0,50}?(?:મુજબ|અનુસાર)\s*,?\s*/g, "");
   if (out.includes("[[")) out = out.replace(/\n*[ \t]*\[\[[^\]\n]*\]\][ \t]*(?=\n|$)/g, "").replace(/\[\[[^\]\n]*\]\]\s*/g, "").replace(/^\s+/, "");
   if (profile.language.lang === "gu") out = printableGujarati(out).replace(/\s*॥\s*/g, ". ").replace(/\s*।\s*/g, ". ").replace(/\. +$/, ".");
