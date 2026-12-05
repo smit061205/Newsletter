@@ -132,6 +132,8 @@ export interface CopyOpts {
   pdfPath: string;
   /** the copy's number: whose turn it is to lead, and to be the editor's column, and on which page (14 Nov) */
   number?: number;
+  /** how many stories further on in turn its lead is: a try whose front page failed takes the next (5 Dec) */
+  leadShift?: number;
   /** a folder for its pages as pictures too (a sister paper's, for the newsroom: sister.ts) */
   images?: string;
   /** the store the gap closer caches its length fits in (a reworded body has its own) */
@@ -634,9 +636,12 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       // 14 Nov, the developer: "the lead story should also change"; all 8 copies had the day's)
       const can = c.shuffle === "anywhere" && c.number ? pool.filter(leads).sort(byRank) : [];
       if (can.length > 1) {
-        const x = can[(c.number! - 1) % can.length];
+        // (a try after one whose front page failed -- its lead's photo left out, or white space -- takes the
+        // next in turn: 5 Dec's copy 31 came out four times with the same front page, its lead's photo out
+        // and a strip 6 cm deep empty under it, though the same lead with the same photo printed in copy 13)
+        const x = can[(c.number! - 1 + (c.leadShift ?? 0)) % can.length];
         pool = [x, ...pool.filter((s) => s !== x)];
-        log(`  the lead: ${x.id} (copy ${c.number}'s turn of ${can.length} that can lead${grows(x) ? `; written longer from its release` : ""})`);
+        log(`  the lead: ${x.id} (copy ${c.number}'s turn of ${can.length} that can lead${c.leadShift ? `, ${c.leadShift} on after its front page failed` : ""}${grows(x) ? `; written longer from its release` : ""})`);
         leadLonger = grows(x);
       } else if (pool[0] && !(c.shuffle === "keepLead" && pool[0].id === c.lead) && !leads(pool[0])) {
         const k = pool.findIndex(leads);

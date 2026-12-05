@@ -460,6 +460,9 @@ async function layOutHere(store: Store, spec: SetSpec, say: Say, onFile: OnFile,
     const column = (item.column ?? []).map((r) => { store.putRelease(r); return { ...asIs(r), needsReview: false }; });
     let made: { built: Awaited<ReturnType<typeof buildIssue>>; sig: string; layout: string; fails: number; attempt: number } | null = null;
     let spent = 0;
+    // (a front page that failed -- its lead's photo left out, or white space on it -- comes out the same
+    // whatever the shuffle: the next try is led by the next story in turn, build.ts)
+    let leadShift = 0;
     for (let attempt = 0; attempt < 4; attempt++) {
       const built = await buildIssue(store, spec.date, {
         log: (l) => { if (/^(built|  FAIL|  page \d+:|  warning|  layout:|  translated|  the editor's column)/.test(l)) say(`  ${l.trim()}`); },
@@ -467,6 +470,7 @@ async function layOutHere(store: Store, spec: SetSpec, say: Say, onFile: OnFile,
         progress: (p) => progress(0.15 + 0.85 * (p.total ? p.done / p.total : 0),
           `${attempt ? `again ${attempt + 1}: ` : ""}${p.label === "checking" ? "checking" : `${p.label} ${p.item ?? ""}`.trim()}`),
         copy: { rng: seeded(item.seed * 7919 + attempt * 104729 + 17), shuffle: spec.shuffle, pageOf, lead: spec.lead, plan: spec.plan, reword, pdfPath: item.pdf, number: n,
+                ...(leadShift ? { leadShift } : {}),
                 ...(item.images ? { images: `${item.images}-${attempt}` } : {}),
                 translate: spec.translate, ...(!spec.translate ? { store: own } : {}),
                 ...(spec.articles?.length ? { extras: spec.articles.map((a, i) => articleStory(a, i, n, spec.date, store)) } : {}),
@@ -485,6 +489,7 @@ async function layOutHere(store: Store, spec: SetSpec, say: Say, onFile: OnFile,
         await copyTo(item.pdf, `${item.pdf}.best`);
       }
       if (!repeat && fails === 0) break;
+      if (built.report.gates.some((g) => g.gate.startsWith("S13") && !g.pass) || built.report.whiteSpace.some((g) => g.page === 1)) leadShift++;
       if (!repeat && attempt < TRIES - 1) say(`  ${item.name ?? `copy ${n}`}: a layout check needs a look: trying another arrangement`);
       else if (!repeat) break;
     }
