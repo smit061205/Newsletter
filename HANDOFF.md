@@ -13,7 +13,7 @@ technical manual) as needed.
 ## State on 4 November 2026 (read this first)
 
 Written for the next Claude Code session, on another Claude account, which has none of the earlier
-conversations. **Latest release: v1.1.129** (5 Dec: invisible marks pasted with an editor's text, like the word joiner that began article 3's third sub-heading and failed copy 3's font check, are taken out of everything printed; v1.1.128 before it: a front page whose design's title ends well above the stories has its name made larger to fill the gap, the layout untouched). The website's GitHub repository was disabled on 27 Nov and its jobs are off (website repo HANDOFF); its Aavtikal fix waits on branch aavtikal-no-wikipedia there. Work happens on branch
+conversations. **Latest release: v1.1.130** (5 Dec: a copy whose front page fails, its lead's photo left out or white space on it, is tried again led by the next story in turn: copy 31 had come out four times with the same broken front page; v1.1.129 before it: invisible marks pasted with an editor's text taken out of everything printed). The website's GitHub repository was disabled on 27 Nov and its jobs are off (website repo HANDOFF); its Aavtikal fix waits on branch aavtikal-no-wikipedia there. Work happens on branch
 `feat/third-engine`, merged to `main` with `--no-ff` after the checks, then tagged (§5, CLAUDE.md).
 
 **The title's date and અંક changed after the paper is made** (13 Nov, v1.1.100; the developer: "give
