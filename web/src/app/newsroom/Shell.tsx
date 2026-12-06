@@ -30,6 +30,7 @@ const NAV: [string, StringKey, () => React.ReactElement][] = [
   ["/newsroom/ads", "nav.ads", Icon.ads],
   ["/newsroom/others", "nav.others", Icon.papers],
   ["/newsroom/copies", "nav.copies", Icon.copies],
+  ["/newsroom/birthdays", "nav.birthdays", Icon.cake],
   ["/newsroom/archive", "nav.archive", Icon.archive],
   ["/newsroom/settings", "nav.settings", Icon.settings],
 ];

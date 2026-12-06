@@ -86,6 +86,12 @@ export interface CopiesRun { kind: "copies" | "editions"; date: string; count: n
   articles?: CopyArticle[];
   extra?: { body: string; deck?: string; titles: string[]; photos: string[] } }
 /** An article in every copy: the copies go through its titles, sub-headings, texts and photos in turn. */
+/** An MLA from the paper's list (backend editorial/birthdays.ts). */
+export interface Mla { id: string; name: string; born?: string; seat?: string; party?: string; email?: string;
+  photo?: { url: string; credit?: string; from: "wikipedia" | "editor" }; noPhoto?: string }
+export interface MlaMail { to: string; subject: string; body: string }
+export interface Birthday { date: string; age: number; mla: Mla; mail: MlaMail }
+export interface MlaBook { at: string | null; paperDate: string; mlas: Mla[]; upcoming: Birthday[] }
 export interface CopyArticle { titles: string[]; decks: string[]; bodies: string[]; photos: string[]; must?: boolean }
 
 /** A batch's share done (0-1), and minutes left from how fast it has gone so far (or `guess` before it knows). */

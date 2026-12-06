@@ -30,7 +30,8 @@ import { findGaps } from "./layout/occupancy.ts";
 import { styleChecks } from "./layout/style.ts";
 import { buildFingerprint } from "./fingerprint.ts";
 import { acquireBrowser, releaseBrowser } from "./browser.ts";
-import { neverSharp, spanWidth } from "./layout/module.ts";
+import { neverSharp, place, spanWidth } from "./layout/module.ts";
+import { birthdayCard, type Mla } from "./editorial/birthdays.ts";
 import { imageSize } from "./ingest/pib.ts";
 import { DPI, FACES, FONTS, GRID, MAX_STORY_COLS, PAGE } from "./layout/typography.ts";
 import { profile } from "./profile.ts";
@@ -144,6 +145,8 @@ export interface CopyOpts {
   extras?: Story[];
   /** the day's stories that are the same news as one of those articles: left out, the article in their place */
   drop?: string[];
+  /** the MLAs whose birthday card it carries (editorial/birthdays.ts): its batch asked for it */
+  birthday?: Mla[];
   /** this copy's own articles for its editor's column, from the paper's website and not in the day's paper
    * (editorial/copies.ts, 15 Nov): the first that can be set is its column, the others aren't printed;
    * with none that can, its turn of the day's picks */
@@ -358,6 +361,13 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
   const chrome: Awaited<ReturnType<typeof chromeFor>>[] = [];
   try {
     for (let i = 0; i < total; i++) chrome.push(await chromeFor(i + 1, total, date, issueNumber, m, { printed: titleDateOf(store, date), blank: !!opts.copy || !!opts.sections?.blank, ...(titleOf(i + 1) ? { title: titleOf(i + 1) } : {}) }));
+    // the MLAs' birthday card (editorial/birthdays.ts, 7 Dec): on page 3 of the day's paper, laid out as a box the
+    // stories go round, as an ad is; a copy's only when its batch asked for it (the 8-page paper keeps page 3's)
+    if (!opts.sections && (!opts.copy || opts.copy.birthday?.length)) {
+      const card = await birthdayCard(store, titleDateOf(store, date), Math.min(3, total), m, log, opts.copy?.birthday)
+        .catch((e: unknown) => { log(`  birthday card left out: ${e instanceof Error ? e.message : e}`); return null; });
+      if (card) ads = [...ads, card];
+    }
     // the ads the layout may place go to the foot of their page (layout/ads.ts)
     {
       const booked = ads;
@@ -768,8 +778,10 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
         blocks: pageAds.map((a) => ({ id: a.id, kind: "rect" as const, x: a.x, y: a.y, width: a.width, height: a.height })) };
       if (!v2.pages[n - 1]) log(`  page ${n}: not laid out`);
       const body: Element[] = [
-        ...done.ads.map((ad) => ({ id: `ad-${ad.id}`, kind: "image" as const, articleId: `ad-${ad.id}`, x: ad.x, y: ad.y,
-                                   width: ad.width, height: ad.height, url: ad.url, fit: "fill" as const })),
+        // (a box the paper makes itself, the birthday card: its own drawing in place of a picture)
+        ...done.ads.flatMap((ad): Element[] => (ad.elements ? place(ad.elements, ad.x, ad.y)
+          : [{ id: `ad-${ad.id}`, kind: "image" as const, articleId: `ad-${ad.id}`, x: ad.x, y: ad.y,
+               width: ad.width, height: ad.height, url: ad.url, fit: "fill" as const }])),
         ...done.elements,
       ];
       pagesOut.set(n, profile.language.direction === "rtl" ? mirrored(body, PAGE.width) : body);

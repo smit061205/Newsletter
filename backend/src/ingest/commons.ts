@@ -31,7 +31,7 @@ import { env, openRouter } from "../editorial/rewrite.ts";
 import { decodeEntities, imageSize } from "./pib.ts";
 import { allowed } from "./sections.ts";
 
-const API = "https://api.wikimedia.org/core/v1";
+export const API = "https://api.wikimedia.org/core/v1";
 const UA = "CapitalKranti-news/1.0 (https://github.com/smit061205/Newsletter)";
 /** The widest it's fetched at and the size the AI looks at (Wikimedia makes its thumbnails at set widths
  * only: 640 is turned away, 4 Nov); the least it may be: a 2-column photo at 150 ppi (the layout never
@@ -53,7 +53,7 @@ export interface FilePhoto { url: string;
 
 let queue = Promise.resolve();
 /** One request at a time to Wikimedia; told to slow down (429), it waits and asks again. */
-function get(url: string): Promise<Response | null> {
+export function get(url: string): Promise<Response | null> {
   const once = () => fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
   const run = queue.then(async () => {
     for (let wait = 2000; ; wait *= 2) {
@@ -69,7 +69,7 @@ function get(url: string): Promise<Response | null> {
 const plain = (html: string) => decodeEntities(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 const words = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2);
 /** A name as compared: lower case, no accents, no "(cricketer)" after it. */
-const bare = (s: string) => words(s.replace(/\(.*?\)/g, "")).join(" ");
+export const bare = (s: string) => words(s.replace(/\(.*?\)/g, "")).join(" ");
 // (words in a description that don't tell one person from another of the same name)
 const COMMON = new Set(["indian", "born", "the", "and", "from", "who", "india", "former", "american", "british", "national", "since", "of"]);
 /** What someone does, in kinds: "Indian politician" and "Prime Minister of India since 2014" are one kind. */
@@ -102,7 +102,9 @@ async function find(subject: Subject, headline: string, date: string): Promise<{
   const res = await get(`${API}/wikipedia/en/search/title?q=${encodeURIComponent(subject.name)}&limit=5`);
   if (!res?.ok) return { photo: null, why: "Wikipedia couldn't be searched" };
   const pages = ((await res.json()) as { pages?: { title: string; description?: string | null; thumbnail?: { url: string } | null }[] }).pages ?? [];
-  const page = pages.find((p) => bare(p.title) === bare(subject.name));
+  // (an article's exact title first: two people of one name, "X (politician)" and "X (Gujarat politician)",
+  // and the one asked for by its title is the one meant -- editorial/birthdays.ts)
+  const page = pages.find((p) => p.title === subject.name) ?? pages.find((p) => bare(p.title) === bare(subject.name));
   if (!page) return { photo: null, why: "no Wikipedia article of that name" };
   // (the one meant: what Wikipedia says they are shares a telling word with what the AI says)
   const is = words(subject.is).filter((w) => !COMMON.has(w));
