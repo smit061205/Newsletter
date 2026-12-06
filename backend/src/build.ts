@@ -748,7 +748,9 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       // (a page repaired alone is planned exactly: it has already failed by trial)
       modular, ...(keep ? { keep } : {}), ...(noItems ? { noItems } : {}),
       // (on trial, off unless switched on: a little colour on each page, layout/looks.ts)
-      ...(process.env.CK_COLOUR_BOXES === "1" || store.setting("colourBoxes", false) ? { looks: true } : {}),
+      // (CK_COLOUR_BOXES=frames: every story framed too, a trial to look at)
+      ...(process.env.CK_COLOUR_BOXES === "frames" ? { looks: "frames" as const }
+        : process.env.CK_COLOUR_BOXES === "1" || store.setting("colourBoxes", false) ? { looks: true } : {}),
       seed: opts.copy ? 1 + Math.floor(opts.copy.rng() * 2 ** 30) : (seedOf(date) + (opts.seedShift ?? 0) * 7919) % 2 ** 30,
       ...(opts.copy?.shuffle === "samePage" ? { fixedPage: opts.copy.pageOf } : fixedPage ? { fixedPage } : {}),
       date, fillers, log, ...(opts.mend && !opts.copy ? { mend: opts.mend } : {}),

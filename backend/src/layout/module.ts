@@ -155,44 +155,49 @@ async function sizeOf(url: string, m: Measurer) {
 
 /** Two photos side by side across the story (a customer's article: up to three, 3 Nov), cut to
  * one common height (each loses at most PHOTO.maxCrop), sharing the story's width. */
-async function photoRows(story: Story, cols: number, y: number, m: Measurer): Promise<{ elements: Element[]; bottom: number }[]> {
+/** Where a story's columns are: the paper's grid, or a little narrower inside a box (looks.ts). */
+interface Geo { colAt: (i: number) => number; span: (k: number) => number }
+const GRID_GEO: Geo = { colAt: (i) => i * (GRID.column + GRID.gutter), span: spanWidth };
+
+async function photoRows(story: Story, cols: number, y: number, m: Measurer, geo: Geo = GRID_GEO): Promise<{ elements: Element[]; bottom: number }[]> {
   const theirs = wordForWord(story);
   // (each photo at least PHOTO.minCols wide: as many as the width takes; three that won't go together, two)
   const out: { elements: Element[]; bottom: number }[] = [];
   // (the editor's own article with four photos: two above two, 29 Nov -- four in a row would take the full width)
   const photos = story.photos ?? [];
   if (theirs && photos.length >= 4) {
-    const top = await photoRow(story, photos.slice(0, 2), cols, y, m, theirs);
-    const below = top && await photoRow(story, photos.slice(2, 4), cols, top.bottom - GAP.afterCaption, m, theirs, 2);
+    const top = await photoRow(story, photos.slice(0, 2), cols, y, m, theirs, 0, geo);
+    const below = top && await photoRow(story, photos.slice(2, 4), cols, top.bottom - GAP.afterCaption, m, theirs, 2, geo);
     if (top && below) out.push({ elements: [...top.elements, ...below.elements], bottom: below.bottom });
   }
   for (let n = Math.min(theirs ? 3 : 2, Math.floor(cols / PHOTO.minCols)); n >= 2; n--) {
-    const row = await photoRow(story, (story.photos ?? []).slice(0, n), cols, y, m, theirs);
+    const row = await photoRow(story, (story.photos ?? []).slice(0, n), cols, y, m, theirs, 0, geo);
     if (row) out.push(row);
   }
   return out;
 }
 
-async function photoRow(story: Story, urls: string[], cols: number, y: number, m: Measurer, theirs: boolean, first = 0): Promise<{ elements: Element[]; bottom: number } | null> {
+async function photoRow(story: Story, urls: string[], cols: number, y: number, m: Measurer, theirs: boolean, first = 0,
+                        { colAt, span }: Geo = GRID_GEO): Promise<{ elements: Element[]; bottom: number } | null> {
   if (urls.length < 2 || cols < 4) return null;
   const parts: { k: number; x: number }[] = [];
   for (let i = 0, at = 0; i < urls.length; i++) {
     const k = Math.floor(cols / urls.length) + (i < cols % urls.length ? 1 : 0);
-    parts.push({ k, x: at * (GRID.column + GRID.gutter) });
+    parts.push({ k, x: colAt(at) });
     at += k;
   }
   // landscape: tall pictures side by side would take the story over (a customer's own photos,
   // often a phone's, may be squarer: the story's share of picture still limits them)
   const sizes = await Promise.all(urls.map((u) => sizeOf(u, m)));
   if (sizes.some((sz) => !sz || sz.width / sz.height < (theirs ? 0.75 : 1.25))) return null;
-  const naturals = parts.map((p, i) => spanWidth(p.k) * sizes[i]!.height / sizes[i]!.width);
+  const naturals = parts.map((p, i) => span(p.k) * sizes[i]!.height / sizes[i]!.width);
   const h = Math.min(...naturals);
   // (a customer's photos, of all shapes, may lose a little more to share one height: 3 Nov)
   if (naturals.some((n) => h < n * (1 - (theirs ? 0.25 : PHOTO.maxCrop))) || h < PHOTO.minHeight) return null;
-  if (parts.some((p, i) => sizes[i]!.width / (spanWidth(p.k) / 300) < (theirs && neverSharp(sizes[i]!.width) ? PHOTO.minPpi * 0.6 : PHOTO.minPpi))) return null;
+  if (parts.some((p, i) => sizes[i]!.width / (span(p.k) / 300) < (theirs && neverSharp(sizes[i]!.width) ? PHOTO.minPpi * 0.6 : PHOTO.minPpi))) return null;
   return {
     elements: parts.map((p, i) => ({ id: `${story.id}-photo${first + i}`, kind: "image" as const, articleId: story.id,
-                                     x: r1(p.x), y: r1(y), width: r1(spanWidth(p.k)), height: r1(h), url: urls[i], fit: "cover" as const })),
+                                     x: r1(p.x), y: r1(y), width: r1(span(p.k)), height: r1(h), url: urls[i], fit: "cover" as const })),
     bottom: y + h + GAP.afterPhoto + GAP.afterCaption,
   };
 }
@@ -208,9 +213,8 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
   const aid = story.id;
   // (the editor's column: its text inside its frame, in from the line)
   const look = story.editorsColumn ? undefined : story.look;
-  // (on trial, layout/looks.ts: a story on a soft background or in a coloured frame, its text in
-  // from the edge -- not one with photos side by side, set to the columns' own widths)
-  const boxed = !!(look?.tint || look?.border) && photoMode !== 2;
+  // (on trial, layout/looks.ts: a story on a soft background or in a coloured frame, its text in from the edge)
+  const boxed = !!(look?.tint || look?.border);
   const inset = story.editorsColumn ? COLUMN_INSET : boxed ? BOX_PAD : 0;
   const w = spanWidth(cols) - 2 * inset;
   // the body's columns: the paper's, or a little narrower inside a box
@@ -410,11 +414,17 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
   // (the photos side by side check their own shapes)
   if (photoMode === 1 && (!photo || photo.width / photo.height < 1.25)) return none();
 
+  // (in a box: in from its sides, and down from its top edge as far)
+  const dy = boxed ? Math.max(0, inset - GAP.top) : 0;
+  const inside = (e: Element): Element => (!inset || e.kind === "path" ? e
+    : e.kind === "line" ? { ...e, x1: e.x1 + inset, x2: e.x2 + inset, y1: e.y1 + dy, y2: e.y2 + dy } : { ...e, x: e.x + inset, y: e.y + dy });
+  const boxOf = boxed ? { box: { ...(look?.tint ? { fill: look.tint } : {}), ...(look?.border ? { stroke: look.border } : {}) } } : {};
+
   const words = story.bodies[variant].split(/\s+/).filter(Boolean).length;
   if (photoMode === 2) {
     // (the most photos whose row takes no more of the story than it may: a short article two, not three)
     let pair: { elements: Element[]; bottom: number } | undefined;
-    for (const row of await photoRows(story, cols, cursor, m)) {
+    for (const row of await photoRows(story, cols, cursor, m, { colAt, span })) {
       const area = row.elements.reduce((a, e) => a + (e.kind === "image" ? e.width * e.height : 0), 0);
       const { bottom } = level(Array.from({ length: cols }, () => row.bottom));
       if (area <= Math.min(wordForWord(story) ? 0.8 : maxShare, theirShare(story, words)) * w * Math.max(bottom, row.bottom)) { pair = row; break; }
@@ -428,7 +438,7 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
       const take = body.slice(li, li + caps[i]);
       li += take.length;
       if (!take.length) return;
-      out.push(...columnElements(take, `${aid}-c${i}`, aid, { x: i * (GRID.column + GRID.gutter), y: top, w: GRID.column, h: bottom - top },
+      out.push(...columnElements(take, `${aid}-c${i}`, aid, { x: colAt(i), y: top, w: colW, h: bottom - top },
                                  BODY.size, pitch, m.isLegacy(BODY.font)));
     });
     const height = Math.max(bottom, pair.bottom);
@@ -436,8 +446,8 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
     if (pair.elements.reduce((a, e) => a + (e.kind === "image" ? e.width * e.height : 0), 0) > (wordForWord(story) ? 0.8 : maxShare) * w * height) {
       return { story, rank, cols, variant, photoMode, width: w, height: Infinity, elements: [], photoDropped: false, headlineHeight: 0, bodyLines: 0, pitch, headSize: 0, displayFill, deckSize, deckFill };
     }
-    return { story, rank, cols, variant, photoMode, width: w, height, elements: [...els, ...out], photoDropped: false,
-             headlineHeight, bodyLines: body.length, pitch, headSize, displayFill, deckSize, deckFill, short };
+    return { ...boxOf, story, rank, cols, variant, photoMode, width: w + 2 * inset, height: height + inset + dy, elements: [...els, ...out].map(inside), photoDropped: false,
+             headlineHeight: headlineHeight + dy, bodyLines: body.length, pitch, headSize, displayFill, deckSize, deckFill, short };
   }
 
   let best: { elements: Element[]; height: number; k: number; lines: number; short: number } | null = null;
@@ -549,12 +559,8 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
               // (thickened: the font's own bold italic printed lighter than the paper's title, 30 Oct)
               ...st.elements.map((e) => (e.kind === "text" ? { ...e, color: "#ffffff", align: "left" as const, thicken: 0.6 * PT } : e))];
   }
-  // (in a box: down from its top edge as far as in from its sides)
-  const dy = boxed ? Math.max(0, inset - GAP.top) : 0;
-  const inside = (e: Element): Element => (!inset || e.kind === "path" ? e
-    : e.kind === "line" ? { ...e, x1: e.x1 + inset, x2: e.x2 + inset, y1: e.y1 + dy, y2: e.y2 + dy } : { ...e, x: e.x + inset, y: e.y + dy });
   return {
-    ...(boxed ? { box: { ...(look?.tint ? { fill: look.tint } : {}), ...(look?.border ? { stroke: look.border } : {}) } } : {}),
+    ...boxOf,
     story, rank, cols, variant, photoMode, width: w + 2 * inset, height: best.height + inset + dy,
     elements: [...banner, ...[...els, ...best.elements].map(inside)],
     photoDropped: !!photo && best.k === 0,

@@ -193,8 +193,8 @@ export async function layOut(args: {
   modular?: boolean;
   /** a repair (pipeline.ts): pages of the last try that passed, by number, kept as they are */
   keep?: Map<number, EnginePage>;
-  /** on trial (looks.ts): a little colour on each page, chosen from the seed */
-  looks?: boolean;
+  /** on trial (looks.ts): a little colour on each page, chosen from the seed ("frames": every story framed too) */
+  looks?: boolean | "frames";
   log: (s: string) => void; progress?: (done: number, total: number, what: string) => void;
 }): Promise<EngineResult> {
   const { m, log } = args;
@@ -259,6 +259,7 @@ export async function layOut(args: {
   args = { ...args, pool: args.pool.filter((s) => !tooShort.includes(s)) };
   const blocks = new Blocks(m, ladders);
   if (args.looks) blocks.lookSeed = args.seed;
+  if (args.looks === "frames") blocks.lookFrames = true;
   log(`  lengths: ${[...ladders.values()].reduce((a, r) => a + r.length, 0)} for ${ladders.size} stories (${secs(t0)}s)`);
   const t1 = Date.now();
 
@@ -747,12 +748,19 @@ async function pageModel(n: number, stories: Story[], band: Band, ads: Ad[], blo
   // on trial (looks.ts, the colourBoxes switch): a little colour on the page, chosen from the paper's
   // seed and measured as it prints -- a story that can't be set at its rank so keeps its plain look
   if (blocks.lookSeed !== undefined) {
-    const dressed = dress(n, stories, ranks, blocks.lookSeed);
+    const dressed = dress(n, stories, ranks, blocks.lookSeed, blocks.lookFrames);
     for (const [i, s] of dressed.entries()) {
       if (!s.look) continue;
-      let ok = false;
-      for (const cols of blocks.widths(s, ranks[i], oneColumn)) if ((await blocks.options(s, ranks[i], cols)).length) { ok = true; break; }
-      if (!ok) dressed[i] = plain(s);
+      const sets = async (r: number) => {
+        for (const cols of blocks.widths(s, r, oneColumn)) if ((await blocks.options(s, r, cols)).length) return true;
+        return false;
+      };
+      if (await sets(ranks[i])) continue;
+      // (else a rank lower, where one can be: its headline a step smaller -- never the page's lead)
+      const lower = i > 0 ? await blocks.settable(s, ranks[i], oneColumn) : ranks[i];
+      if (lower !== ranks[i] && await sets(lower)) { ranks[i] = lower; continue; }
+      dressed[i] = plain(s);
+      log(`  page ${n}: ${s.id} can't be set with its colour: left plain`);
     }
     stories = dressed;
   } else if (stories.some((s) => s.look)) stories = stories.map(plain);

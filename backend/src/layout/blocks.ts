@@ -62,6 +62,8 @@ export class Blocks {
   private tables = new Map<string, Promise<Option[]>>();
   /** on trial (layout/looks.ts): the paper's seed for its pages' colours; none, no colours */
   lookSeed?: number;
+  /** ... and every story framed (a trial) */
+  lookFrames?: boolean;
   private m: Measurer;
   private ladders: Map<string, Rung[]>;
   constructor(m: Measurer, ladders: Map<string, Rung[]>) {

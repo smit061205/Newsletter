@@ -29,8 +29,10 @@ export const plain = (s: Story): Story => {
   return rest;
 };
 
-/** The page's stories (lead first) with their looks: `ranks` as the page sets them (1 = lead). */
-export function dress(page: number, stories: Story[], ranks: number[], seed: number): Story[] {
+/** The page's stories (lead first) with their looks: `ranks` as the page sets them (1 = lead).
+ * `everyFrame` (a trial, the developer, 7 Dec): every story framed, the lead and the big ones too,
+ * one on a background in its deeper colour. */
+export function dress(page: number, stories: Story[], ranks: number[], seed: number, everyFrame = false): Story[] {
   const roll = (what: string) => hash(`${seed}|${page}|${what}`);
   const bare = stories.map(plain);
   const looks = new Map<string, Look>();
@@ -43,7 +45,13 @@ export function dress(page: number, stories: Story[], ranks: number[], seed: num
   const tints = Math.min(lesser.length, 1 + (roll("tints") % 2));
   const frames = Math.min(lesser.length - tints, lesser.length >= 5 ? 1 + (roll("frames") % 2) : 1);
   for (const s of lesser.slice(0, tints)) looks.set(s.id, { tint: next().soft });
-  for (const s of lesser.slice(tints, tints + frames)) looks.set(s.id, { border: next().deep });
+  if (everyFrame) {
+    for (const s of bare) {
+      if (s.editorsColumn) continue;
+      const tint = looks.get(s.id)?.tint;
+      looks.set(s.id, tint ? { tint, border: PALETTE.find((p) => p.soft === tint)!.deep } : { border: next().deep });
+    }
+  } else for (const s of lesser.slice(tints, tints + frames)) looks.set(s.id, { border: next().deep });
   // a sub-heading or two on its ground, each page's in different places (not the lead's, nor
   // one on a background: its ground wouldn't show)
   const decked = bare.filter((s, i) => i > 0 && !s.editorsColumn && s.deck.trim() && !looks.get(s.id)?.tint)
