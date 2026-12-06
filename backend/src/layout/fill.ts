@@ -33,10 +33,13 @@ export interface FillContext {
   pageOf?: Map<string, number>;
   /** pages no item is written for (a section page prints its subject's news only) */
   noItems?: Set<number>;
+  /** the page a held story may not fill: grim news, off the birthday card's page (7 Dec) */
+  notOn?: Map<string, number>;
 }
 
 /** The held stories page `page` may take. */
-const heldFor = (ctx: FillContext, page: number) => ctx.held.filter((s) => !ctx.pageOf?.has(s.id) || ctx.pageOf.get(s.id) === page);
+const heldFor = (ctx: FillContext, page: number) =>
+  ctx.held.filter((s) => (!ctx.pageOf?.has(s.id) || ctx.pageOf.get(s.id) === page) && ctx.notOn?.get(s.id) !== page);
 
 const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
 /** The fewest words anything filling a gap has: the paper's shortest story (the
