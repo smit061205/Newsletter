@@ -3,7 +3,12 @@
 // Copies screen asks whether to print the card). Always the paper's own list, whatever paper the newsroom is on.
 import { titleDateOf } from "../build.ts";
 import { birthdayMail, birthdaysOn, clearPhoto, findPhoto, importMlas, mlaList, setPhoto, upcoming } from "../editorial/birthdays.ts";
+import { isAddress, mailAccount, sendMail } from "../mail.ts";
 import { indiaNow, readJson, send, type Ctx } from "./http.ts";
+import { setEnv } from "./settings.ts";
+
+/** The birthday mails sent: "id|birthday" -> when (an MLA's mail for one birthday, sent once unless asked again). */
+const MAILED = "mlaMailed";
 
 export async function mlaRoutes(c: Ctx) {
   const { store, req, res, url, parts, log } = c;
@@ -13,8 +18,29 @@ export async function mlaRoutes(c: Ctx) {
   if (req.method === "GET" && !parts[2]) {
     const paperDate = titleDateOf(store, today);
     const at = store.setting<{ at: string } | null>("mlas", null)?.at ?? null;
-    const coming = upcoming(store, paperDate, 15).map((b) => ({ ...b, mail: birthdayMail(b.mla) }));
-    return send(res, 200, { at, paperDate, mlas: mlaList(store), upcoming: coming });
+    const mailed = store.setting<Record<string, string>>(MAILED, {});
+    const coming = upcoming(store, paperDate, 15).map((b) => ({ ...b, mail: birthdayMail(b.mla), sent: mailed[`${b.mla.id}|${b.date}`] ?? null }));
+    return send(res, 200, { at, paperDate, mlas: mlaList(store), upcoming: coming, account: mailAccount(store) });
+  }
+  // the paper's mail: its address and app password (kept in the settings file, never sent back)
+  if (req.method === "POST" && parts[2] === "account") {
+    const body = (await readJson(req)) as { from?: string; password?: string };
+    if (body.from !== undefined) {
+      if (body.from.trim() && !isAddress(body.from)) return send(res, 400, { error: "that isn't an e-mail address" });
+      store.putSetting("mailFrom", body.from.trim().toLowerCase());
+    }
+    if (body.password?.trim()) await setEnv("MAIL_PASSWORD", body.password.trim());
+    return send(res, 200, mailAccount(store));
+  }
+  // a test mail to the paper's own address: the address and password work
+  if (req.method === "POST" && parts[2] === "account-test") {
+    const { from } = mailAccount(store);
+    try {
+      await sendMail(store, { to: from ?? "", subject: "કેપિટલ ક્રાંતિ: અજમાયશી મેલ",
+        body: "નમસ્કાર,\n\nઆ અજમાયશી મેલ કેપિટલ ક્રાંતિના ન્યૂઝરૂમ પરથી આવ્યો છે. ધારાસભ્યોને જન્મદિવસના શુભેચ્છા મેલ હવે ન્યૂઝરૂમમાંથી મોકલી શકાશે.\n" });
+      log(`  mail: a test mail sent to ${from}`);
+      return send(res, 200, { ok: true });
+    } catch (e) { return send(res, 400, { error: (e as Error).message }); }
   }
   // a day's birthdays: the date the paper of `date` carries
   if (req.method === "GET" && parts[2] === "day") {
@@ -39,6 +65,17 @@ export async function mlaRoutes(c: Ctx) {
     return send(res, 200, await setPhoto(store, id, new Uint8Array(bytes)));
   }
   if (parts[3] === "photo" && req.method === "DELETE") return send(res, 200, clearPhoto(store, id));
+  // the birthday mail, as the editor read (and maybe changed) it, sent from the paper's mail
+  if (parts[3] === "send" && req.method === "POST") {
+    const body = (await readJson(req)) as { date?: string; to?: string; subject?: string; text?: string };
+    if (!body.to || !body.subject?.trim() || !body.text?.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(body.date ?? "")) return send(res, 400, { error: "the mail needs its address, subject and letter" });
+    try { await sendMail(store, { to: body.to, subject: body.subject.trim(), body: body.text }); }
+    catch (e) { return send(res, 400, { error: (e as Error).message }); }
+    const at = new Date().toISOString();
+    store.putSetting(MAILED, { ...store.setting<Record<string, string>>(MAILED, {}), [`${id}|${body.date}`]: at });
+    log(`  mail: the birthday mail to ${id} sent to ${body.to}`);
+    return send(res, 200, { sent: at });
+  }
   // looked for on Wikipedia again, now
   if (parts[3] === "find" && req.method === "POST") return send(res, 200, await findPhoto(store, id, today, log, true));
   return send(res, 404, { error: "not found" });
