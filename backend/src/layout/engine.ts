@@ -28,6 +28,7 @@ import type { FillerCount } from "./fit.ts";
 import type { Measurer } from "./measure.ts";
 import { outranks, rankOf, renderPlaced, tombstoned, type Band, type PlacedModule } from "./pack.ts";
 import { related } from "./stories.ts";
+import { dress, plain } from "./looks.ts";
 import { BODY, FRONT_MOST, GAP, GRID, LEAD_FULL_WIDTH, PT } from "./typography.ts";
 
 export interface EnginePage {
@@ -192,6 +193,8 @@ export async function layOut(args: {
   modular?: boolean;
   /** a repair (pipeline.ts): pages of the last try that passed, by number, kept as they are */
   keep?: Map<number, EnginePage>;
+  /** on trial (looks.ts): a little colour on each page, chosen from the seed */
+  looks?: boolean;
   log: (s: string) => void; progress?: (done: number, total: number, what: string) => void;
 }): Promise<EngineResult> {
   const { m, log } = args;
@@ -255,6 +258,7 @@ export async function layOut(args: {
   if (tooShort.length) log(`  shorter than ${MIN_WORDS} words, left out: ${tooShort.map((s) => s.id).join(", ")}`);
   args = { ...args, pool: args.pool.filter((s) => !tooShort.includes(s)) };
   const blocks = new Blocks(m, ladders);
+  if (args.looks) blocks.lookSeed = args.seed;
   log(`  lengths: ${[...ladders.values()].reduce((a, r) => a + r.length, 0)} for ${ladders.size} stories (${secs(t0)}s)`);
   const t1 = Date.now();
 
@@ -740,6 +744,18 @@ async function pageModel(n: number, stories: Story[], band: Band, ads: Ad[], blo
   const oneColumn = anyWidth || ads.some((a) => colsOf(a) === 1 || colsOf(a) === GRID.columns - 1);
   // (a story that can't be set at its rank, a rank lower: blocks.settable)
   const ranks = await Promise.all(stories.map((s, i) => blocks.settable(s, rankOf(s, i === 0), oneColumn)));
+  // on trial (looks.ts, the colourBoxes switch): a little colour on the page, chosen from the paper's
+  // seed and measured as it prints -- a story that can't be set at its rank so keeps its plain look
+  if (blocks.lookSeed !== undefined) {
+    const dressed = dress(n, stories, ranks, blocks.lookSeed);
+    for (const [i, s] of dressed.entries()) {
+      if (!s.look) continue;
+      let ok = false;
+      for (const cols of blocks.widths(s, ranks[i], oneColumn)) if ((await blocks.options(s, ranks[i], cols)).length) { ok = true; break; }
+      if (!ok) dressed[i] = plain(s);
+    }
+    stories = dressed;
+  } else if (stories.some((s) => s.look)) stories = stories.map(plain);
   // every story's settings at every width it may take (measured once, shared by all designs)
   const table = new Map<string, Option[]>();
   for (const [i, s] of stories.entries()) {

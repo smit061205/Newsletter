@@ -15,6 +15,7 @@ import { alwaysPrinted, wordForWord, type Story } from "../store.ts";
 import type { Measurer } from "./measure.ts";
 import { buildModule, theirShare, type Module, type PhotoMode } from "./module.ts";
 import { headlineHeavy, spansFor } from "./pack.ts";
+import { lookKey } from "./looks.ts";
 import { STORY_P90_EM, storyLooseness } from "./style.ts";
 import { BODY, GRID, HEADLINE, MAX_STORY_COLS, PT } from "./typography.ts";
 import { profile } from "../profile.ts";
@@ -59,6 +60,8 @@ export const DECK_FILL = 0.95;
 
 export class Blocks {
   private tables = new Map<string, Promise<Option[]>>();
+  /** on trial (layout/looks.ts): the paper's seed for its pages' colours; none, no colours */
+  lookSeed?: number;
   private m: Measurer;
   private ladders: Map<string, Rung[]>;
   constructor(m: Measurer, ladders: Map<string, Rung[]>) {
@@ -127,7 +130,8 @@ export class Blocks {
 
   private built(story: Story, rank: number, cols: number): Promise<Option[]> {
     // (by its wording too: a copy's headline that won't set is tried again as the paper's own)
-    const key = `${story.id}|${rank}|${cols}|${story.headline}|${story.deck}`;
+    // (and its look, on trial: layout/looks.ts)
+    const key = `${story.id}|${rank}|${cols}|${story.headline}|${story.deck}|${lookKey(story)}`;
     if (!this.tables.has(key)) this.tables.set(key, this.build(story, rank, cols));
     return this.tables.get(key)!;
   }

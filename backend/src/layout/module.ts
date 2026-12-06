@@ -60,6 +60,8 @@ export interface Module {
   /** a headline size band set from outside (layout/fit.ts, so two
    * neighbours' headlines differ): kept by every rebuild */
   head?: HeadBand;
+  /** on trial (layout/looks.ts): the story's soft background or coloured frame, drawn round it as placed (pack.ts) */
+  box?: { fill?: string; stroke?: string };
 }
 
 /** Bounds on a module's headline size, contract px. */
@@ -102,9 +104,10 @@ export async function fitLines(m: Measurer, text: string, width: number, font: s
  * `tops`, and how many lines each column takes: every column ends on that
  * bottom or one line above it -- the spare lines come off the last columns
  * one each, never all off the last one (which left it several lines short). */
-function balance(tops: number[], n: number, pitch: number): { bottom: number; caps: number[] } {
-  const capsAt = (b: number) => tops.map((t) => Math.max(0, Math.floor((b - t + 0.01) / pitch)));
-  const candidates = tops.flatMap((t) => Array.from({ length: n + 1 }, (_, j) => t + j * pitch)).sort((a, b) => a - b);
+// (`holes`: lines a column gives up to a sub-heading's box in its middle, layout/looks.ts)
+function balance(tops: number[], n: number, pitch: number, holes?: number[]): { bottom: number; caps: number[] } {
+  const capsAt = (b: number) => tops.map((t, i) => Math.max(0, Math.floor((b - t + 0.01) / pitch) - (holes?.[i] ?? 0)));
+  const candidates = tops.flatMap((t, i) => Array.from({ length: n + 1 + (holes?.[i] ?? 0) }, (_, j) => t + j * pitch)).sort((a, b) => a - b);
   let bottom = Math.max(...tops) + n * pitch;
   for (const b of candidates) {
     if (capsAt(b).reduce((a, c) => a + c, 0) >= n) { bottom = b; break; }
@@ -125,6 +128,13 @@ const imageSizes = new Map<string, { width: number; height: number } | null>();
 const RIBBON_HEIGHT = 32 * PT;
 /** How far the editor's column's text stands in from its frame (px). */
 const COLUMN_INSET = 7 * PT;
+/** How far a story on a soft background or in a coloured frame stands in from its edge (px; looks.ts). */
+const BOX_PAD = 7 * PT;
+/** How far a sub-heading's words stand in from the edges of its coloured ground (px). */
+const GROUND_PAD = 5 * PT;
+const GROUND_PAD_Y = 4 * PT;
+/** The fewest lines a column holds under a sub-heading's box, or above and below it. */
+const BY_BOX = 3;
 /** The fewest lines a column under a side photo holds, if it holds any. */
 const UNDER_PHOTO = 4;
 /** The most of a photo cut off to bring the columns under it onto the lines' grid. */
@@ -197,8 +207,20 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
                      photoMode: PhotoMode, pitch: number, head?: HeadBand): Promise<Module> {
   const aid = story.id;
   // (the editor's column: its text inside its frame, in from the line)
-  const inset = story.editorsColumn ? COLUMN_INSET : 0;
+  const look = story.editorsColumn ? undefined : story.look;
+  // (on trial, layout/looks.ts: a story on a soft background or in a coloured frame, its text in
+  // from the edge -- not one with photos side by side, set to the columns' own widths)
+  const boxed = !!(look?.tint || look?.border) && photoMode !== 2;
+  const inset = story.editorsColumn ? COLUMN_INSET : boxed ? BOX_PAD : 0;
   const w = spanWidth(cols) - 2 * inset;
+  // the body's columns: the paper's, or a little narrower inside a box
+  const colW = boxed ? (w - (cols - 1) * GRID.gutter) / cols : GRID.column;
+  const colAt = (i: number) => i * (colW + GRID.gutter);
+  const span = (k: number) => (boxed ? k * colW + (k - 1) * GRID.gutter : spanWidth(k));
+  // its sub-heading's place: a box in the text over its first two columns (three columns or
+  // more: one beside it at least), else on its coloured ground under the headline
+  const deckBox = look?.deck && look.deck !== "band" && cols >= 3 && photoMode !== 2 ? look.deck : null;
+  const deckBand = !!look?.deck && !deckBox;
   const text = normalizeStory(story); // what's printed: the paper's digits, clean spacing
   const els: Element[] = [];
 
@@ -212,8 +234,8 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
   let displayFill = 1;
   // a block set to fit, else (text too long for the rank's lines) the old
   // way: lines at their natural width, sized down to fit
-  const display = async (txt: string, idp: string, spec: DisplaySpec, fallbackLines: number, upTo?: number, floor = spec.min) => {
-    const at = (sp: DisplaySpec) => setDisplay(m, txt, sp, `${aid}-${idp}`, aid, 0, cursor, w);
+  const display = async (txt: string, idp: string, spec: DisplaySpec, fallbackLines: number, upTo?: number, floor = spec.min, x0 = 0, width = w) => {
+    const at = (sp: DisplaySpec) => setDisplay(m, txt, sp, `${aid}-${idp}`, aid, x0, cursor, width);
     let got = await at(spec)
       // too short to fill the width at this size: up to `upTo` (one rank up), the size it needs
       ?? (upTo && upTo > spec.max ? await at({ ...spec, max: upTo, min: spec.max }) : null);
@@ -226,8 +248,8 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
       displayFill = Math.min(displayFill, spec.align === "fit" ? got.fill : 1);
       return got;
     }
-    const lines = await fitLines(m, txt, w, spec.font, spec.max, spec.min, fallbackLines);
-    const st = await stackLines(m, lines.lines, `${aid}-${idp}`, aid, 0, cursor, w, spec.font, lines.size, lines.size * spec.leading);
+    const lines = await fitLines(m, txt, width, spec.font, spec.max, spec.min, fallbackLines);
+    const st = await stackLines(m, lines.lines, `${aid}-${idp}`, aid, x0, cursor, width, spec.font, lines.size, lines.size * spec.leading);
     displayFill = 0;
     // a one-column brief's short headline is centred, as the paper prints it
     const centred = rank === 5 && cols === 1;
@@ -277,7 +299,10 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
   }
   const headlineHeight = cursor;
   const deck = story.editorsColumn ? "" : text.deck.trim(); // (the editor's column has none, as the paper prints it)
-  if (deck) {
+  if (deck && !deckBox) {
+    // (on its coloured ground, looks.ts: its words in from the ground's edges)
+    const pad = deckBand ? GROUND_PAD : 0, ground = cursor;
+    if (deckBand) cursor += GROUND_PAD_Y;
     // the sub-heading: clearly smaller than the headline, clearly larger than the body
     const ds = Math.min(Math.max(DECK.min, (headSize || hd) * DECK.ratio), (headSize || hd) / 1.3, Math.max(DECK.min, DECK.max));
     // every line across the full width, a little larger or smaller to do it
@@ -287,16 +312,35 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
     // (never much over the profile's share of the headline: 31 Oct's at 78% couldn't be told from their headlines)
     // (and never over the paper's largest sub-heading: a short one only fills part of the width then, 17 Nov)
     const full = await setDisplay(m, deck, { font: DECK.font, max: Math.max(DECK.min, Math.min((headSize || hd) / 1.25, ds * 1.05, DECK.max)), min: DECK.min,
-                                             maxLines: cols <= 2 ? 3 : 2, leading: DECK.leading, align: "fit" }, `${aid}-d`, aid, 0, cursor, w);
+                                             maxLines: cols <= 2 ? 3 : 2, leading: DECK.leading, align: "fit" }, `${aid}-d`, aid, pad, cursor, w - 2 * pad);
     if (full) displayFill = Math.min(displayFill, full.fill);
     const got = full ?? await display(deck, "d", { font: DECK.font, max: Math.max(ds, DECK.min), min: DECK.min, maxLines: 2, leading: DECK.leading,
-                                                   align: "fit", lastFree: true }, 3, undefined, DECK.min);
+                                                   align: "fit", lastFree: true }, 3, undefined, DECK.min, pad, w - 2 * pad);
+    // (its ground's id starts as its lines' do: it moves with them when the story is made taller, guillotine.ts)
+    if (deckBand) els.push({ id: `${aid}-dground`, kind: "rect", articleId: aid, x: 0, y: ground, width: w, height: got.bottom + GROUND_PAD_Y - ground, fill: look?.deckFill ?? "#eeeeee" });
     els.push(...got.elements);
     deckSize = got.size;
     // (set as a short paragraph: its last line ends where its words do -- the planner
     // takes a width where it reaches the edge, blocks.ts)
     if (!full) deckFill = got.fillAll ?? got.fill;
-    cursor = got.bottom + GAP.afterDeck;
+    cursor = got.bottom + (deckBand ? GROUND_PAD_Y : 0) + GAP.afterDeck;
+  }
+  // the sub-heading in a box over the text's first two columns (looks.ts), on its ground between two
+  // lines of its deeper colour, its lines centred: set here, placed with the body below
+  let quote: { elements: Element[]; height: number } | null = null;
+  if (deck && deckBox) {
+    const bw = span(2), inner = bw - 2 * GROUND_PAD;
+    const ds = Math.min(Math.max(DECK.min, (headSize || hd) * DECK.ratio), (headSize || hd) / 1.3, Math.max(DECK.min, DECK.max));
+    const { size, lines: dl } = await fitLines(m, deck, inner, DECK.font, ds, DECK.min, 5);
+    const st = await stackLines(m, dl, `${aid}-q`, aid, GROUND_PAD, GROUND_PAD_Y, inner, DECK.font, size, size * DECK.leading);
+    const h = st.bottom + GROUND_PAD_Y, edge = look?.deckEdge ?? INK, rule = 1.5 * PT;
+    quote = { height: h, elements: [
+      { id: `${aid}-qbox`, kind: "rect", articleId: aid, x: 0, y: 0, width: bw, height: h, fill: look?.deckFill ?? "#eeeeee" },
+      { id: `${aid}-qrule0`, kind: "line", articleId: aid, x1: 0, y1: rule / 2, x2: bw, y2: rule / 2, color: edge, width: rule },
+      { id: `${aid}-qrule1`, kind: "line", articleId: aid, x1: 0, y1: h - rule / 2, x2: bw, y2: h - rule / 2, color: edge, width: rule },
+      ...st.elements.map((e) => ({ ...e, align: "center" as const })),
+    ] };
+    deckSize = size;
   }
 
   // ---- body lines, measured once
@@ -306,7 +350,7 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
   // (a kerned script, Hindi or Urdu, prints about a percent wider than it measures:
   // its lines broken that much short of the column, so none runs past it -- 24 Oct)
   const columns = story.editorsColumn ? 1 : cols;
-  const measure = columns === 1 ? w : GRID.column;
+  const measure = columns === 1 ? w : colW;
   const req = (loose: number) => ({ paras, width: KERNED_PAPER ? measure * 0.985 : measure, font: BODY.font, size: BODY.size, indent: BODY.indent, optimal: true,
                                     looseness: paras.map(() => loose) });
   const [lines, tighter, looser] = paras.length ? await m.breakLines([req(0), req(-1), req(1)]) : [[], [], []] as Line[][];
@@ -325,31 +369,32 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
   // the body balanced over columns starting at `tops`: when that leaves the
   // last column(s) short, the body is set a line or two looser (columns end
   // level at the same foot) or else tighter (level a line higher) -- a short column is white space in the story
-  const capacity = (tops: number[], b: number) => tops.reduce((a, t) => a + Math.max(0, Math.floor((b - t + 0.01) / pitch)), 0);
+  // (`holes`: the lines each column gives up to a sub-heading's box in its middle)
+  const capacity = (tops: number[], b: number, holes?: number[]) => tops.reduce((a, t, i) => a + Math.max(0, Math.floor((b - t + 0.01) / pitch) - (holes?.[i] ?? 0)), 0);
   // (how many lines short of the foot the columns holding text end; a column under the
   // photo with none is the photo's, and checked against its foot below)
-  const shortOf = (tops: number[], b: number, caps: number[]) => tops.reduce((a, t, i) =>
-    a + (caps[i] > 0 || t === Math.min(...tops) ? Math.max(0, Math.floor((b - t + 0.01) / pitch)) - caps[i] : 0), 0);
-  const level = (tops: number[]): { lines: Line[]; bottom: number; caps: number[]; short: number } => {
-    const got = { lines, ...balance(tops, lines.length, pitch) };
-    const spare = capacity(tops, got.bottom) - lines.length;
-    if (spare <= 0) return { ...got, short: shortOf(tops, got.bottom, got.caps) };
-    const up = capacity(tops, got.bottom - pitch) - lines.length; // negative: lines to lose
+  const shortOf = (tops: number[], b: number, caps: number[], holes?: number[]) => tops.reduce((a, t, i) =>
+    a + (caps[i] > 0 || t === Math.min(...tops) ? Math.max(0, Math.floor((b - t + 0.01) / pitch) - (holes?.[i] ?? 0)) - caps[i] : 0), 0);
+  const level = (tops: number[], holes?: number[]): { lines: Line[]; bottom: number; caps: number[]; short: number } => {
+    const got = { lines, ...balance(tops, lines.length, pitch, holes) };
+    const spare = capacity(tops, got.bottom, holes) - lines.length;
+    if (spare <= 0) return { ...got, short: shortOf(tops, got.bottom, got.caps, holes) };
+    const up = capacity(tops, got.bottom - pitch, holes) - lines.length; // negative: lines to lose
     // looser first: the story keeps the height it was planned at
     for (const d of [spare, up].filter((d) => d !== 0)) {
       const ls = withDelta(d);
       if (!ls) continue;
-      const b = balance(tops, ls.length, pitch);
-      if (capacity(tops, b.bottom) === ls.length) return { lines: ls, ...b, short: 0 };
+      const b = balance(tops, ls.length, pitch, holes);
+      if (capacity(tops, b.bottom, holes) === ls.length) return { lines: ls, ...b, short: 0 };
     }
-    return { ...got, short: shortOf(tops, got.bottom, got.caps) };
+    return { ...got, short: shortOf(tops, got.bottom, got.caps, holes) };
   };
 
   // ---- photo options: natural shape, the print desk's rules
   const photo = story.photo ? await sizeOf(story.photo, m) : null;
   // (the widest a small photo still prints sharp: PIB's often come 400-odd pixels
   // wide, the wider spans all passed them over, and 30 Oct's lead printed without one)
-  const sharp = photo ? Array.from({ length: cols }, (_, i) => cols - i).find((k) => photo.width / (spanWidth(k) / 300) >= leastPpi(k)) ?? 0 : 0;
+  const sharp = photo ? Array.from({ length: cols }, (_, i) => cols - i).find((k) => photo.width / (span(k) / 300) >= leastPpi(k)) ?? 0 : 0;
   const spans = !photo ? [0]
     : photoMode === 1 ? [cols]
     // (no photo in a one-column story: the editor, 30 Oct)
@@ -406,7 +451,7 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
     let photoFoot = cursor; // the foot of the photo (and its caption)
     let photoBottom = cursor; // where the columns under it start
     if (k && photo) {
-      const pw = spanWidth(k);
+      const pw = span(k);
       const ph = pw * photo.height / photo.width; // natural shape: nothing cropped
       // (a customer's photo prints even small or a little soft when no width is sharp: it's what he paid for -- the newsroom warns of a small one)
       const theirs = wordForWord(story);
@@ -443,12 +488,26 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
       out.push(...captionEls);
     }
     // columns under the photo start below it; the rest right under the header
-    const tops = Array.from({ length: columns }, (_, i) => (k && i >= cols - k ? photoBottom : cursor));
-    const { lines: body, bottom, caps, short } = level(tops);
+    const under = Array.from({ length: columns }, (_, i) => (k && i >= cols - k ? photoBottom : cursor));
+    // the sub-heading's box over the first two columns: at the top of their text, the columns
+    // starting under it on the lines' grid, or in their middle, taking whole lines from each --
+    // only where the two start level (a side photo over one of them would leave a hole beside it)
+    if (quote && under[0] !== under[1]) continue;
+    const boxLines = quote ? Math.ceil((quote.height + (deckBox === "top" ? 1 : 2) * GAP.afterDeck) / pitch - 0.001) : 0;
+    const tops = quote && deckBox === "top" ? under.map((t, i) => (i < 2 ? t + boxLines * pitch : t)) : under;
+    const holes = quote && deckBox === "middle" ? under.map((_, i) => (i < 2 ? boxLines : 0)) : undefined;
+    const { lines: body, bottom, caps, short } = level(tops, holes);
     const height = Math.max(bottom, k ? photoFoot : cursor);
+    // (a real piece of text under the box; in the middle, above it and under it)
+    let above = 0;
+    if (quote && deckBox === "top" && caps.slice(0, 2).some((c) => c < BY_BOX)) continue;
+    if (quote && deckBox === "middle") {
+      above = Math.round((Math.floor((bottom - under[0] + 0.01) / pitch) - boxLines) / 2);
+      if (above < BY_BOX || Math.min(caps[0], caps[1]) - above < BY_BOX) continue;
+    }
     // (a customer's article always shows its photo, however short its text)
-    if (k && photo && !Number.isFinite(most) && spanWidth(k) * (spanWidth(k) * photo.height / photo.width) > maxShare * w * height) continue;
-    if (strict && k && photo && spanWidth(k) * (photoFoot - cursor) > most * w * height) continue;
+    if (k && photo && !Number.isFinite(most) && span(k) * (span(k) * photo.height / photo.width) > maxShare * w * height) continue;
+    if (strict && k && photo && span(k) * (photoFoot - cursor) > most * w * height) continue;
     // the text beside a photo must reach (about) its foot: a photo taller
     // than its story's text leaves a hole beside it -- try a smaller one
     if (k && k < cols && photoFoot - bottom > 1.5 * pitch) continue;
@@ -460,15 +519,21 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
       const take = body.slice(li, li + caps[i]);
       li += take.length;
       if (!take.length) return;
-      const f: Frame = { x: i * (GRID.column + GRID.gutter), y: top, w: measure, h: bottom - top };
-      out.push(...columnElements(take, `${aid}-c${i}`, aid, f, BODY.size, pitch, m.isLegacy(BODY.font)));
+      const f: Frame = { x: colAt(i), y: top, w: measure, h: bottom - top };
+      const set = columnElements(take, `${aid}-c${i}`, aid, f, BODY.size, pitch, m.isLegacy(BODY.font));
+      // (the lines after the box's place in the middle: moved down under it)
+      const hole = holes?.[i] ?? 0;
+      out.push(...(hole ? set.map((e, j) => (j >= above ? { ...e, y: r1(e.y + hole * pitch) } : e)) : set));
     });
+    if (quote) out.push(...place(quote.elements, colAt(0), deckBox === "top" ? under[0] : under[0] + above * pitch + (boxLines * pitch - quote.height) / 2));
     best = { elements: out, height, k, lines: body.length, short };
     break; // spans are in order of preference
   }
   if (best) break;
   }
   if (!best) {
+    // (no room for the sub-heading's box at this width: on its ground under the headline instead)
+    if (deckBox && look) return build({ ...story, look: { ...look, deck: "band" } }, rank, cols, variant, m, photoMode, pitch, head);
     // a wide layout that the photo rules don't allow: not an option
     return { story, rank, cols, variant, photoMode, width: w, height: Infinity, elements: [], photoDropped: false, headlineHeight, bodyLines: lines.length, pitch, headSize, displayFill, deckSize, deckFill };
   }
@@ -484,11 +549,15 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
               // (thickened: the font's own bold italic printed lighter than the paper's title, 30 Oct)
               ...st.elements.map((e) => (e.kind === "text" ? { ...e, color: "#ffffff", align: "left" as const, thicken: 0.6 * PT } : e))];
   }
-  const inside = (e: Element): Element => (!inset || e.kind === "path" ? e : e.kind === "line" ? { ...e, x1: e.x1 + inset, x2: e.x2 + inset } : { ...e, x: e.x + inset });
+  // (in a box: down from its top edge as far as in from its sides)
+  const dy = boxed ? Math.max(0, inset - GAP.top) : 0;
+  const inside = (e: Element): Element => (!inset || e.kind === "path" ? e
+    : e.kind === "line" ? { ...e, x1: e.x1 + inset, x2: e.x2 + inset, y1: e.y1 + dy, y2: e.y2 + dy } : { ...e, x: e.x + inset, y: e.y + dy });
   return {
-    story, rank, cols, variant, photoMode, width: w + 2 * inset, height: best.height + inset,
+    ...(boxed ? { box: { ...(look?.tint ? { fill: look.tint } : {}), ...(look?.border ? { stroke: look.border } : {}) } } : {}),
+    story, rank, cols, variant, photoMode, width: w + 2 * inset, height: best.height + inset + dy,
     elements: [...banner, ...[...els, ...best.elements].map(inside)],
     photoDropped: !!photo && best.k === 0,
-    headlineHeight, bodyLines: best.lines, pitch, headSize, displayFill, deckSize, deckFill, short: best.short,
+    headlineHeight: headlineHeight + dy, bodyLines: best.lines, pitch, headSize, displayFill, deckSize, deckFill, short: best.short,
   };
 }
