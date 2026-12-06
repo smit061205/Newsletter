@@ -173,7 +173,7 @@ export function settingsOf(store: Store) {
 /** Is a key set in backend/.env (its value is never sent anywhere)? */
 export const envHas = (name: string) => !!process.env[name] || (existsSync(ENV_FILE) && readFileSync(ENV_FILE, "utf8").split("\n").some((l) => l.startsWith(`${name}=`) && l.length > name.length + 1));
 /** Set one key in backend/.env, keeping the rest of the file. */
-async function setEnv(name: string, value: string) {
+export async function setEnv(name: string, value: string) {
   const lines = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, "utf8").split("\n").filter((l) => l && !l.startsWith(`${name}=`)) : [];
   lines.push(`${name}=${value.replace(/[\r\n]/g, "")}`);
   await writeFile(ENV_FILE, lines.join("\n") + "\n", { mode: 0o600 });

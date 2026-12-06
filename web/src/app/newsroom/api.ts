@@ -90,8 +90,11 @@ export interface CopiesRun { kind: "copies" | "editions"; date: string; count: n
 export interface Mla { id: string; name: string; born?: string; seat?: string; party?: string; email?: string;
   photo?: { url: string; credit?: string; from: "wikipedia" | "editor" }; noPhoto?: string }
 export interface MlaMail { to: string; subject: string; body: string }
-export interface Birthday { date: string; age: number; mla: Mla; mail: MlaMail }
-export interface MlaBook { at: string | null; paperDate: string; mlas: Mla[]; upcoming: Birthday[] }
+/** A birthday coming up, its mail drafted, and when that mail was sent (null: not yet). */
+export interface Birthday { date: string; age: number; mla: Mla; mail: MlaMail; sent: string | null }
+/** The paper's own mail, the birthday mails sent from it: its address, and whether its app password is set. */
+export interface MailAccount { from: string | null; password: boolean }
+export interface MlaBook { at: string | null; paperDate: string; mlas: Mla[]; upcoming: Birthday[]; account: MailAccount }
 export interface CopyArticle { titles: string[]; decks: string[]; bodies: string[]; photos: string[]; must?: boolean }
 
 /** A batch's share done (0-1), and minutes left from how fast it has gone so far (or `guess` before it knows). */

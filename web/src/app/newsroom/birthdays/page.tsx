@@ -4,7 +4,7 @@
 // birthdays of the next two weeks, each with a mail ready to send from the editor's own mail (the app
 // never sends it), their photos (found on Wikipedia, or added by the editor), and the MLAs' list.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { call, media, type Birthday, type Mla, type MlaBook } from "../api";
+import { call, media, type Birthday, type MailAccount, type Mla, type MlaBook } from "../api";
 import { TopBar } from "../Shell";
 import s from "../newsroom.module.css";
 import { longDate, num, shortDate } from "../ui/format";
@@ -16,6 +16,8 @@ const toBase64 = (f: File) => new Promise<string>((ok, bad) => {
   r.onerror = () => bad(new Error("couldn't read that file"));
   r.readAsDataURL(f);
 });
+/** The day a moment falls on in India (a mail sent at 1 am is that day's, not the day before by UTC). */
+const inIndia = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(iso));
 /** How many of the list show before a search. */
 const SHOWN = 30;
 
@@ -60,13 +62,15 @@ export default function Birthdays() {
               {book.upcoming.map((b) => (
                 <MlaRow key={`${b.date}-${b.mla.id}`} mla={b.mla} onChange={load}
                   meta={[longDate(lang, b.date), t("bday.age", { n: num(lang, b.age) }), b.mla.seat].filter(Boolean).join(" · ")}
-                  badge={b.date === book.paperDate ? <Badge tone="accent" dot>{t("bday.inPaper")}</Badge> : null}
+                  badge={<>{b.date === book.paperDate && <Badge tone="accent" dot>{t("bday.inPaper")}</Badge>}{b.sent && <Badge tone="good">{t("bday.mail.badge")}</Badge>}</>}
                   extra={<Button kind="primary" icon={Icon.external()} onClick={() => setMail(b)}>{t("bday.mail")}</Button>} />
               ))}
             </div>
           )}
         </div>
       )}
+
+      {book && book.mlas.length > 0 && <AccountCard account={book.account} onChange={load} />}
 
       <div className={s.card}>
         <div className={s.cardHead}>
@@ -89,7 +93,7 @@ export default function Birthdays() {
         </>}
       </div>
 
-      {mail && <MailDialog b={mail} onClose={() => setMail(null)} />}
+      {mail && book && <MailDialog b={mail} account={book.account} onClose={() => setMail(null)} onSent={load} />}
     </div>
   );
 }
@@ -135,12 +139,19 @@ function MlaRow({ mla, meta, badge, extra, onChange }: { mla: Mla; meta: string;
   );
 }
 
-/** The mail to the MLA: who to, its subject and its letter, opened in the editor's own mail or copied.
- * A Gujarati letter is far too long for a mail link (Windows cuts it short), so the link carries the
- * address and subject and the letter is copied, to be pasted in. */
-function MailDialog({ b, onClose }: { b: Birthday; onClose: () => void }) {
-  const { t, toast } = useApp();
-  const { to, subject, body } = b.mail;
+/** The mail to the MLA: who to, its subject and its letter, read (and changed if need be) and sent from the
+ * paper's mail with one click -- never by itself. Without the paper's mail set up: opened in the editor's own
+ * mail or copied. (A Gujarati letter is far too long for a mail link, Windows cuts it short: the link carries the
+ * address and subject, and the letter is copied, to be pasted in.) */
+function MailDialog({ b, account, onClose, onSent }: { b: Birthday; account: MailAccount; onClose: () => void; onSent: () => void }) {
+  const { t, lang, toast } = useApp();
+  const [to, setTo] = useState(b.mail.to);
+  const [subject, setSubject] = useState(b.mail.subject);
+  const [body, setBody] = useState(b.mail.body);
+  const [sent, setSent] = useState(b.sent);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const ready = !!account.from && account.password;
   const copy = async (text: string, said = t("bday.mail.copied")) => {
     try { await navigator.clipboard.writeText(text); toast(said); } catch { toast(t("bday.mail.copied")); }
   };
@@ -148,25 +159,91 @@ function MailDialog({ b, onClose }: { b: Birthday; onClose: () => void }) {
     await copy(body, t("bday.mail.pasted"));
     window.location.href = `mailto:${encodeURIComponent(to).replace(/%40/g, "@")}?subject=${encodeURIComponent(subject)}`;
   };
+  const sendIt = async () => {
+    if (sent && !window.confirm(t("bday.mail.againAsk"))) return;
+    setSending(true); setError("");
+    try {
+      const r = await call<{ sent: string }>(`/api/mlas/${encodeURIComponent(b.mla.id)}/send`, { json: { date: b.date, to: to.trim(), subject, text: body } });
+      setSent(r.sent);
+      toast(t("bday.mail.sentNow", { name: b.mla.name }));
+      onSent();
+    } catch (e) { setError((e as Error).message); }
+    finally { setSending(false); }
+  };
   return (
     <Dialog onClose={onClose}>
       <h2 className={s.cardTitle}>{t("bday.mail.title", { name: b.mla.name })}</h2>
-      <div className={s.field}>
+      {sent && <Note tone="good">{t("bday.mail.sentOn", { date: longDate(lang, inIndia(sent)) })}</Note>}
+      <label className={s.field}>
         <span className={s.label}>{t("bday.mail.to")}</span>
-        {to ? <input className={s.input} readOnly value={to} onFocus={(e) => e.target.select()} /> : <Note tone="warn">{t("bday.mail.noAddress")}</Note>}
-      </div>
-      <div className={s.field}>
+        <input className={s.input} type="email" value={to} onChange={(e) => setTo(e.target.value)} />
+        {!b.mail.to && !to && <span className={s.hint}>{t("bday.mail.noAddress")}</span>}
+      </label>
+      <label className={s.field}>
         <span className={s.label}>{t("bday.mail.subject")}</span>
-        <input className={s.input} readOnly value={subject} onFocus={(e) => e.target.select()} />
-      </div>
-      <textarea className={s.textarea} readOnly rows={12} value={body} aria-label={t("bday.mail.subject")} />
-      <span className={s.hint}>{t("bday.mail.hint")}</span>
+        <input className={s.input} value={subject} onChange={(e) => setSubject(e.target.value)} />
+      </label>
+      <textarea className={s.textarea} rows={12} value={body} onChange={(e) => setBody(e.target.value)} aria-label={t("bday.mail.subject")} />
+      <span className={s.hint}>{ready ? t("bday.mail.edit") : t("bday.mail.setupFirst")}</span>
+      {!ready && <span className={s.hint}>{t("bday.mail.hint")}</span>}
+      {error && <Note tone="bad">{error}</Note>}
       <div className={`${s.row} ${s.dialogFoot}`}>
-        {to && <Button onClick={() => copy(to)}>{t("bday.mail.copyTo")}</Button>}
+        {!ready && to && <Button onClick={() => copy(to)}>{t("bday.mail.copyTo")}</Button>}
         <Button onClick={() => copy(body)}>{t("bday.mail.copy")}</Button>
-        {to && <Button kind="primary" icon={Icon.external()} onClick={open}>{t("bday.mail.open")}</Button>}
+        {!ready && to && <Button kind="primary" icon={Icon.external()} onClick={open}>{t("bday.mail.open")}</Button>}
+        {ready && <Button kind="primary" icon={Icon.publish()} disabled={sending || !to.trim() || !body.trim()} onClick={sendIt}>
+          {sending ? t("bday.mail.sending") : sent ? t("bday.mail.again") : t("bday.mail.send")}</Button>}
         <Button kind="quiet" onClick={onClose}>{t("common.close")}</Button>
       </div>
     </Dialog>
+  );
+}
+
+/** The paper's own mail: the address the birthday mails go from, its app password (kept, never shown), a test mail. */
+function AccountCard({ account, onChange }: { account: MailAccount; onChange: () => void }) {
+  const { t, toast } = useApp();
+  const [from, setFrom] = useState(account.from ?? "");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setError("");
+    try {
+      await call<MailAccount>("/api/mlas/account", { json: { from, ...(password ? { password } : {}) } });
+      setPassword("");
+      toast(t("settings.saved"));
+      onChange();
+    } catch (x) { setError((x as Error).message); }
+    finally { setBusy(false); }
+  };
+  const test = async () => {
+    setBusy(true); setError("");
+    try { await call("/api/mlas/account-test", { json: {} }); toast(t("bday.acct.tested", { from: account.from ?? "" })); }
+    catch (x) { setError((x as Error).message); }
+    finally { setBusy(false); }
+  };
+  const ready = !!account.from && account.password;
+  return (
+    <form className={s.card} onSubmit={save}>
+      <h2 className={s.cardTitle}>{t("bday.acct")}</h2>
+      <p className={s.muted} style={{ margin: 0 }}>{t("bday.acct.body")}</p>
+      <p style={{ margin: 0 }}>{ready ? t("bday.acct.set", { from: account.from! }) : account.from ? t("bday.acct.noPassword") : t("bday.acct.unset")}</p>
+      <div className={s.row}>
+        <label className={s.field} style={{ flex: "1 1 220px" }}>
+          <span className={s.label}>{t("bday.acct.address")}</span>
+          <input className={s.input} type="email" autoComplete="off" placeholder="name@gmail.com" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        <label className={s.field} style={{ flex: "1 1 220px" }}>
+          <span className={s.label}>{t("bday.acct.password")}</span>
+          <input className={s.input} type="password" autoComplete="new-password" placeholder={account.password ? "••••••••" : "abcd efgh ijkl mnop"} value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+      </div>
+      {error && <Note tone="bad">{error}</Note>}
+      <div className={s.row}>
+        <Button kind="primary" type="submit" disabled={busy || (!password && from.trim() === (account.from ?? ""))}>{t("settings.save")}</Button>
+        {ready && <Button disabled={busy} onClick={test}>{t("bday.acct.test")}</Button>}
+      </div>
+    </form>
   );
 }
