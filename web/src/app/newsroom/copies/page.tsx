@@ -7,7 +7,7 @@
 // goes to (./Designs.tsx).
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { batchProgress, call, media, type CopiesRun, type IssueInfo, type Job, type PaperDesigns, type PaperLang, type Reword, type Shuffle } from "../api";
+import { batchProgress, call, media, type CopiesRun, type IssueInfo, type Job, type Mla, type PaperDesigns, type PaperLang, type Reword, type Shuffle } from "../api";
 import { TopBar, useStatus } from "../Shell";
 import s from "../newsroom.module.css";
 import { BatchTime } from "../ui/BatchTime";
@@ -49,6 +49,10 @@ export default function Copies() {
   const [arts, setArts] = useState<Art[]>([blankArt()]);
   const [xTouched, setXTouched] = useState(false);
   const [error, setError] = useState("");
+  // an MLA's birthday on the copies' printed date: the card printed in them only when chosen
+  const [mlas, setMlas] = useState<Mla[]>([]);
+  const [birthday, setBirthday] = useState(false);
+  useEffect(() => { setMlas([]); setBirthday(false); if (date) call<Mla[]>(`/api/mlas/day?date=${date}`).then(setMlas).catch(() => {}); }, [date]);
   const has = !!status?.issue;
   // other papers' titles, headers and footers, and which copy goes to which
   const [designs, setDesigns] = useState<PaperDesigns>({ designs: [], copies: {} });
@@ -105,7 +109,7 @@ export default function Copies() {
         photos: await Promise.all(a.pics.map(async (p) => ("url" in p ? { url: p.url } : { name: p.file.name, base64: await toBase64(p.file) }))),
       }))) : [];
       setXTouched(true);
-      setRun(await call<CopiesRun>(`/api/issues/${date}/copies`, { json: { count, reword, shuffle, lang: paperLang, articles, pages } }));
+      setRun(await call<CopiesRun>(`/api/issues/${date}/copies`, { json: { count, reword, shuffle, lang: paperLang, articles, pages, ...(birthday && mlas.length && !translated ? { birthday: true } : {}) } }));
       toast(t("copies.making", { done: num(lang, 1), total: num(lang, count) }));
     } catch (e) { setError((e as Error).message); }
   };
@@ -195,6 +199,8 @@ export default function Copies() {
             <span><strong>{t("copies.extra")}</strong></span></label>
           {useExtra && <Articles arts={arts} onChange={(x) => { setXTouched(true); setArts(x); }} disabled={running} count={count} />}
           {useExtra && <Swaps date={date} arts={arts} disabled={running} />}
+          {mlas.length > 0 && <label className={s.choice}><input type="checkbox" checked={birthday} disabled={running} onChange={(e) => setBirthday(e.target.checked)} />
+            <span><strong>{t("bday.copies")}</strong><br /><span className={s.hint}>{t("bday.copies.who", { names: mlas.map((m) => m.name).join(", ") })}</span></span></label>}
         </>}
         {error && <Note tone="bad">{error}</Note>}
         {paperBusy && <Note tone="warn">{t("copies.busyPaper")}</Note>}

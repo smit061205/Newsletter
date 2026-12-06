@@ -44,7 +44,7 @@ export async function copiesRoutes(c: Ctx) {
       if (req.method === "POST") {
         type Pic = import("../editorial/articles.ts").GivenPhoto;
         type Given = import("../editorial/articles.ts").GivenArticle;
-        const body = (await readJson(req)) as { count?: number; reword?: string; shuffle?: string; lang?: string; articles?: Given[]; pages?: number;
+        const body = (await readJson(req)) as { count?: number; reword?: string; shuffle?: string; lang?: string; articles?: Given[]; pages?: number; birthday?: boolean;
                                                 extra?: { body?: string; deck?: string; titles?: string[]; photos?: Pic[] } };
         if (body.lang !== undefined && !["gu", "hi", "ur"].includes(body.lang)) return send(res, 400, { error: "the language is gu, hi or ur" });
         const count = Math.round(Number(body.count));
@@ -68,7 +68,7 @@ export async function copiesRoutes(c: Ctx) {
         const { takeArticles } = await import("../editorial/articles.ts");
         const articles = await takeArticles(date, given, "fixed");
         if (typeof articles === "string") return send(res, 400, { error: articles });
-        makeCopies(store, date, { count, reword: body.reword as "headline", shuffle: body.shuffle as "keepLead", lang: body.lang as "gu" | undefined, articles, pages: body.pages, log })
+        makeCopies(store, date, { count, reword: body.reword as "headline", shuffle: body.shuffle as "keepLead", lang: body.lang as "gu" | undefined, articles, pages: body.pages, ...(body.birthday ? { birthday: true } : {}), log })
           .catch((e) => log(`copies stopped: ${e instanceof Error ? e.message : e}`));
         return send(res, 202, copiesOf(date));
       }

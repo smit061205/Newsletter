@@ -30,7 +30,8 @@ import { copyFile as copyTo, mkdir, rename, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { DB_FILE, ENV_FILE, MEDIA_DIR, OUT_DIR, outName, PAPERS_HOME, ROOT } from "../config.ts";
-import { buildIssue, COLUMN_WORDS, type CopyOpts } from "../build.ts";
+import { buildIssue, COLUMN_WORDS, titleDateOf, type CopyOpts } from "../build.ts";
+import { celebrated, type Mla } from "./birthdays.ts";
 import type { PlanEntry } from "./plan.ts";
 import { checkFacts } from "./facts.ts";
 import { browserServer, closeBrowser } from "../browser.ts";
@@ -87,6 +88,8 @@ export interface Batch {
   articles?: Article[];
   /** copies: 8, copies of the 8-page paper (4 Nov); 4 or none, of the day's */
   pages?: number;
+  /** copies: the day's MLA birthday card printed in each (editorial/birthdays.ts; the editor's choice for the batch, 7 Dec) */
+  birthday?: boolean;
   /** (copies made before 27 Oct: one article) */
   extra?: { body: string; titles: string[]; photos: string[]; deck?: string };
 }
@@ -401,6 +404,8 @@ interface SetSpec {
   /** a sister paper's own day (sister.ts): its ads, the edits it's laid out with (Capital Kranti's
    * and its own, but its own text edits), and those text edits, put over its own wording after it */
   ads?: Ad[]; edits?: Edit[]; mine?: Edit[];
+  /** the MLAs whose birthday card every copy carries (its batch asked for it) */
+  birthday?: Mla[];
 }
 type Say = (line: string) => void;
 type OnFile = (f: { n: number; ready: boolean; pages: number; cost: number; sig: string[] }) => void;
@@ -474,7 +479,7 @@ async function layOutHere(store: Store, spec: SetSpec, say: Say, onFile: OnFile,
                 ...(item.images ? { images: `${item.images}-${attempt}` } : {}),
                 translate: spec.translate, ...(!spec.translate ? { store: own } : {}),
                 ...(spec.articles?.length ? { extras: spec.articles.map((a, i) => articleStory(a, i, n, spec.date, store)) } : {}),
-                ...(spec.drop?.length ? { drop: spec.drop } : {}), ...(column.length ? { column } : {}), ...(spec.column ? { notColumn: [spec.column] } : {}), ...(item.columnStories ? { columnStories: item.columnStories } : {}) },
+                ...(spec.drop?.length ? { drop: spec.drop } : {}), ...(column.length ? { column } : {}), ...(spec.birthday?.length ? { birthday: spec.birthday } : {}), ...(spec.column ? { notColumn: [spec.column] } : {}), ...(item.columnStories ? { columnStories: item.columnStories } : {}) },
       });
       spent += built.report.cost;
       const sig = built.report.placed.map((p) => `${p.story}:${p.page}:${p.cols}`).sort().join(",");
@@ -840,12 +845,12 @@ async function layOutUnique(store: Store, tasks: Task[], seen: string[], say: Sa
 }
 
 /** Make `count` copies of the day's paper, in `lang` (in the background). */
-export async function makeCopies(store: Store, date: string, opts: { count: number; reword: Reword; shuffle: Shuffle; lang?: Lang; articles?: Article[]; pages?: number; log: Say }): Promise<Batch> {
+export async function makeCopies(store: Store, date: string, opts: { count: number; reword: Reword; shuffle: Shuffle; lang?: Lang; articles?: Article[]; pages?: number; birthday?: boolean; log: Say }): Promise<Batch> {
   const lang = opts.lang ?? (profile.language.lang as Lang);
   const day = dayOf(store, date);
   const batch: Batch = { kind: "copies", date, count: opts.count, reword: opts.reword, shuffle: opts.shuffle, lang, status: "running",
                          startedAt: new Date().toISOString(), done: 0, files: [], cost: 0, log: [], ...(opts.articles?.length ? { articles: opts.articles } : {}),
-                         ...(opts.pages === 8 ? { pages: 8 } : {}) };
+                         ...(opts.pages === 8 ? { pages: 8 } : {}), ...(opts.birthday ? { birthday: true } : {}) };
   return runBatch(batch, copiesDir(date), async (say) => {
     await rm(copiesDir(date), { recursive: true, force: true });
     await mkdir(copiesDir(date), { recursive: true });
@@ -864,6 +869,12 @@ export async function makeCopies(store: Store, date: string, opts: { count: numb
                    ...(day.column ? { column: day.column } : {}),
                    ...(opts.articles?.length ? { articles: opts.articles } : {}), ...(same.ids.length ? { drop: same.ids } : {}),
                    ...(opts.pages === 8 ? { eight: { printed: day.pageOf.map(([id]) => id) } } : {}) };
+    // the MLAs' birthday card in every copy, when the batch asks for it (their photos looked for once, here)
+    if (opts.birthday && !translate) {
+      const mlas = await celebrated(store, titleDateOf(store, date), say);
+      say(mlas.length ? `the birthday card in every copy: ${mlas.map((x) => x.name).join(", ")}` : "no MLA's birthday on the paper's date: no card");
+      if (mlas.length) Object.assign(base, { birthday: mlas });
+    }
     for (const [i, a] of (opts.articles ?? []).entries()) {
       say(`article ${i + 1}${a.must ? ", always printed" : ", printed while there's room"}: ${a.titles.length} title(s), ${a.decks.length} sub-heading(s), ${a.bodies.length} text(s), ${a.photos.length} photo(s)${a.photos.length > 1 ? `, 1 to ${Math.min(3, a.photos.length)} to a copy` : ""}, in turn`);
     }

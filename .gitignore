@@ -28,3 +28,6 @@ publications/*/fonts/*.ttc
 # the desktop app: what it carries, and the built installers
 desktop/stage-root/
 desktop/dist/
+
+# the MLA list (their phone numbers): it lives in the app's data folder, never here
+gujarat-mla-list.csv

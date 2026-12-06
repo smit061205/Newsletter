@@ -5,7 +5,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { IssueRender } from "@ck/shared/contract";
+import type { Element, IssueRender } from "@ck/shared/contract";
 import { DB_FILE } from "./config.ts";
 
 export interface Release {
@@ -154,6 +154,9 @@ export interface Ad {
   /** where on the page the editor put it: its first column (0 = left) and its top, in cm under
    * the top of the page's news; none: along the foot (`place`) */
   at?: { col: number; topCm: number };
+  /** drawn in its place, positioned with its top-left at (0, 0): a box the paper makes itself, never
+   * booked or kept (the MLAs' birthday card, editorial/birthdays.ts) */
+  elements?: Element[];
 }
 
 export interface Edit {
