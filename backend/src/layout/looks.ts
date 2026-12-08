@@ -1,4 +1,5 @@
-// On trial (the developer, 6 Dec; only with the colourBoxes switch on): a little colour on each
+// The paper's style (the developer, 6 Dec; the default since 8 Dec, Settings' colourBoxes switch
+// turns it off for plain pages): a little colour on each
 // page -- one or two of its lesser stories on a soft background, one or two framed in a deeper
 // colour, and a sub-heading or two on a coloured ground: under the headline, or moved into the
 // text as a box at the top of its first two columns or in their middle. Never on the page's

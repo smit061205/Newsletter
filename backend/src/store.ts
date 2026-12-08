@@ -108,12 +108,12 @@ export interface Story {
   /** a customer's article for the copies: its body shortened for the day, longest first
    * (editorial/shorten.ts), and whether its own whole body may print too; its title never changes */
   cuts?: { bodies: string[]; whole: boolean };
-  /** on trial (layout/looks.ts, behind the colourBoxes switch): a lesser story's soft background
+  /** the paper's colour (layout/looks.ts, the colourBoxes switch, on by default): a lesser story's soft background
    * or coloured border, and its sub-heading on a coloured ground, under the headline or moved into the text */
   look?: Look;
 }
 
-/** A story's trial look (layout/looks.ts): colours as #rrggbb. */
+/** A story's look (layout/looks.ts): colours as #rrggbb. */
 export interface Look {
   /** a soft background behind the whole story */
   tint?: string;

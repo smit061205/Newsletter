@@ -677,7 +677,7 @@ export async function copiesIn(store: Store, specFile: string) {
       store.db.exec("insert or replace into fitted select * from src.fitted where key like 'plan%'");
       // the editor's choice of sample ads (none at all, or not these): 26 Oct's
       // copies printed seven sample ads with them switched off
-      store.db.exec("insert or replace into settings select * from src.settings where key in ('samplesOn', 'samplesOff')");
+      store.db.exec("insert or replace into settings select * from src.settings where key in ('samplesOn', 'samplesOff', 'colourBoxes')");
     } finally { store.db.exec("detach database src"); }
     // a sister paper's own ads and edits, in place of the day's (sister.ts)
     if (spec.ads) {
