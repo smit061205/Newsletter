@@ -121,11 +121,11 @@ export interface Story {
   exact?: boolean;
 }
 
-/** Where a customer's article's photos go (beside the text on the left or right, across it above
- * its headline or under it) and its sub-heading (under the headline, on a coloured band, in a box at
+/** Where a customer's article's photos go (beside the text on the left or right, or across it under
+ * its headline: never above it, the editor, 9 Dec) and its sub-heading (under the headline, on a coloured band, in a box at
  * the top or in the middle of the text): each copy its own (the editor, 9 Dec). */
 export interface Arrange {
-  photo?: "right" | "left" | "above" | "below";
+  photo?: "right" | "left" | "below";
   deck?: "under" | "band" | "top" | "middle";
 }
 

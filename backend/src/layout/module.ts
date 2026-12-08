@@ -60,8 +60,6 @@ export interface Module {
   /** a headline size band set from outside (layout/fit.ts, so two
    * neighbours' headlines differ): kept by every rebuild */
   head?: HeadBand;
-  /** its photos above its headline (a customer's article, 9 Dec): they stay put when the story is made taller */
-  photoFirst?: boolean;
   /** on trial (layout/looks.ts): the story's soft background or coloured frame, drawn round it as placed (pack.ts) */
   box?: { fill?: string; stroke?: string };
 }
@@ -220,9 +218,8 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
   // (a customer's article: its sub-heading in its copy's place, on a grey ground where the page has no colour, 9 Dec)
   const turnDeck = story.arrange?.deck && story.arrange.deck !== "under" ? story.arrange.deck : undefined;
   const look = story.editorsColumn ? undefined : turnDeck && !story.look?.deck ? { ...story.look, deck: turnDeck, deckFill: "#eeeeee", deckEdge: INK } : story.look;
-  // (and its photos: beside the text on the left, or across it above the headline)
+  // (and its photo: beside the text on the left)
   const photoLeft = story.arrange?.photo === "left";
-  const photoAbove = story.arrange?.photo === "above";
   // (on trial, layout/looks.ts: a story on a soft background or in a coloured frame, its text in from the edge)
   const boxed = !!(look?.tint || look?.border);
   const inset = story.editorsColumn ? COLUMN_INSET : boxed ? BOX_PAD : 0;
@@ -430,14 +427,6 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
     : e.kind === "line" ? { ...e, x1: e.x1 + inset, x2: e.x2 + inset, y1: e.y1 + dy, y2: e.y2 + dy } : { ...e, x: e.x + inset, y: e.y + dy });
   const boxOf = boxed ? { box: { ...(look?.tint ? { fill: look.tint } : {}), ...(look?.border ? { stroke: look.border } : {}) } } : {};
 
-  // photos across the story above its headline (a customer's article, 9 Dec): the header and the photos
-  // change places, the body where it was
-  const isPhoto = (e: Element) => e.id.startsWith(`${aid}-photo`) || e.id.startsWith(`${aid}-cap`);
-  const headerOf = new Set(els);
-  const photoFirst = (all: Element[], photoTop: number, photoBottom: number): Element[] => {
-    const up = photoTop - GAP.top, down = photoBottom - photoTop;
-    return all.map((e) => (isPhoto(e) ? place([e], 0, -up)[0] : headerOf.has(e) ? place([e], 0, down)[0] : e));
-  };
   const words = story.bodies[variant].split(/\s+/).filter(Boolean).length;
   if (photoMode === 2) {
     // (the most photos whose row takes no more of the story than it may: a short article two, not three)
@@ -460,17 +449,16 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
                                  BODY.size, pitch, m.isLegacy(BODY.font)));
     });
     const height = Math.max(bottom, pair.bottom);
-    const first = photoAbove && !ribbon;
     // (a customer's photos are what he paid for: they may take more of his article, 3 Nov)
     if (pair.elements.reduce((a, e) => a + (e.kind === "image" ? e.width * e.height : 0), 0) > (story.exact ? EXACT_SHARE : wordForWord(story) ? 0.8 : maxShare) * w * height) {
       return { story, rank, cols, variant, photoMode, width: w, height: Infinity, elements: [], photoDropped: false, headlineHeight: 0, bodyLines: 0, pitch, headSize: 0, displayFill, deckSize, deckFill };
     }
     return { ...boxOf, story, rank, cols, variant, photoMode, width: w + 2 * inset, height: height + inset + dy,
-             elements: (first ? photoFirst([...els, ...out], cursor, pair.bottom) : [...els, ...out]).map(inside), photoDropped: false,
-             headlineHeight: headlineHeight + dy, bodyLines: body.length, pitch, headSize, displayFill, deckSize, deckFill, short, ...(first ? { photoFirst: true } : {}) };
+             elements: [...els, ...out].map(inside), photoDropped: false,
+             headlineHeight: headlineHeight + dy, bodyLines: body.length, pitch, headSize, displayFill, deckSize, deckFill, short };
   }
 
-  let best: { elements: Element[]; height: number; k: number; lines: number; short: number; photoBottom?: number } | null = null;
+  let best: { elements: Element[]; height: number; k: number; lines: number; short: number } | null = null;
   // (a customer's photo: first only where it takes no more of his article than it may; at none, as before)
   const most = theirShare(story, words);
   for (const strict of photo && Number.isFinite(most) ? [true, false] : [false]) {
@@ -560,7 +548,7 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
       out.push(...(hole ? set.map((e, j) => (j >= above ? { ...e, y: r1(e.y + hole * pitch) } : e)) : set));
     });
     if (quote) out.push(...place(quote.elements, colAt(q0), deckBox === "top" ? under[q0] : under[q0] + above * pitch + (boxLines * pitch - quote.height) / 2));
-    best = { elements: out, height, k, lines: body.length, short, ...(photoAbove && k === cols && !ribbon ? { photoBottom } : {}) };
+    best = { elements: out, height, k, lines: body.length, short };
     break; // spans are in order of preference
   }
   if (best) break;
@@ -586,9 +574,8 @@ async function build(story: Story, rank: number, cols: number, variant: Variant,
   return {
     ...boxOf,
     story, rank, cols, variant, photoMode, width: w + 2 * inset, height: best.height + inset + dy,
-    elements: [...banner, ...(best.photoBottom !== undefined ? photoFirst([...els, ...best.elements], cursor, best.photoBottom) : [...els, ...best.elements]).map(inside)],
+    elements: [...banner, ...[...els, ...best.elements].map(inside)],
     photoDropped: !!photo && best.k === 0,
     headlineHeight: headlineHeight + dy, bodyLines: best.lines, pitch, headSize, displayFill, deckSize, deckFill, short: best.short,
-    ...(best.photoBottom !== undefined ? { photoFirst: true } : {}),
   };
 }

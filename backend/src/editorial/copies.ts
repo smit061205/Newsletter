@@ -147,11 +147,11 @@ export function photoCount(photos: number, n: number): number {
 
 /** Where article `i`'s photos and sub-heading go in copy n: each copy its own, and each article in a copy
  * its own (the editor, 9 Dec: "the 5 copies that we made had the same placement of images in the articles").
- * One photo: beside the text on the right or the left, or across it above or under the headline; several:
- * across it above or under the headline. The sub-heading: under the headline, in a box at the top of the
+ * One photo: beside the text on the right or the left, or across it under the headline; several: across it
+ * under the headline (never above the title: the editor, 9 Dec). The sub-heading: under the headline, in a box at the top of the
  * text, on a band, or in a box in the middle of it -- turning at another pace, so the two make new pairs. */
 export function arrangeFor(photos: number, i: number, n: number): Arrange | undefined {
-  const PHOTO: NonNullable<Arrange["photo"]>[] = photos === 1 ? ["right", "left", "above", "below"] : photos > 1 ? ["below", "above"] : [];
+  const PHOTO: NonNullable<Arrange["photo"]>[] = photos === 1 ? ["right", "left", "below"] : photos > 1 ? ["below"] : [];
   const DECK: NonNullable<Arrange["deck"]>[] = ["under", "top", "band", "middle"];
   const k = n - 1 + i;
   return { ...(PHOTO.length ? { photo: PHOTO[k % PHOTO.length] } : {}), deck: DECK[(k + Math.floor((n - 1) / DECK.length)) % DECK.length] };
