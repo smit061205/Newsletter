@@ -14,12 +14,15 @@ import { Button, Icon, Note, useApp } from "../ui/kit";
 /** A photo: picked here, or one the last copies used. */
 export type Pic = { file: File; preview: string; small?: boolean } | { url: string };
 /** `must`: printed in every copy whatever room it takes; else it prints while there's room. Either one's text may be shortened to fit (7 Nov) */
-export interface Art { titles: string[]; decks: string[]; bodies: string[]; pics: Pic[]; must?: boolean; front?: boolean }
+export interface Art { titles: string[]; decks: string[]; bodies: string[]; pics: Pic[]; must?: boolean; front?: boolean;
+  /** the page it prints on in every copy (1: the front page; none: any page, in turn), and printed exactly as given (9 Dec) */
+  page?: number; exact?: boolean }
 export const blankArt = (): Art => ({ titles: [""], decks: [""], bodies: [""], pics: [] });
 /** An article the last copies printed, ready to make them again. */
 export const artOf = (a: CopyArticle): Art => ({
   titles: a.titles.length ? a.titles : [""], decks: a.decks.length ? a.decks : [""],
   bodies: a.bodies.length ? a.bodies : [""], pics: a.photos.map((url) => ({ url })), must: !!a.must, front: !!a.front,
+  ...(a.front ? { page: 1 } : a.page ? { page: a.page } : {}), exact: !!a.exact,
 });
 const filled = (xs: string[]) => xs.map((x) => x.trim()).filter(Boolean);
 /** How many different ways the copies can print article `a`. */
@@ -111,10 +114,17 @@ export function Articles({ arts, onChange, disabled, count, single }: { arts: Ar
             {/* (the developer, 7 Nov: "all the copies at least include ones i tick") */}
             {!single && <label className={s.switch}><input type="checkbox" checked={!!a.must} disabled={disabled} onChange={(e) => set(i, { ...a, must: e.target.checked })} />
               <span>{t("copies.extra.must")}</span></label>}
-            {!single && <span className={s.faint}>{t(a.must || a.front ? "copies.extra.whole" : "copies.extra.shortened")}</span>}
-            {/* (on every copy's front page, the developer, 8 Dec) */}
-            {!single && <label className={s.switch}><input type="checkbox" checked={!!a.front} disabled={disabled} onChange={(e) => set(i, { ...a, front: e.target.checked })} />
-              <span>{t("copies.extra.front")}</span></label>}
+            {/* (printed exactly as given: its whole text and all its photos, the editor, 9 Dec) */}
+            {!single && <label className={s.switch}><input type="checkbox" checked={!!a.exact} disabled={disabled} onChange={(e) => set(i, { ...a, exact: e.target.checked })} />
+              <span>{t("copies.extra.exact")}</span></label>}
+            {!single && <span className={s.faint}>{t(a.exact ? "copies.extra.exactNote" : a.must || a.page ? "copies.extra.whole" : "copies.extra.shortened")}</span>}
+            {/* (the page it goes on in every copy: the developer, 8 Dec the front page, 9 Dec any page) */}
+            {!single && <label className={s.field}><span className={s.label}>{t("copies.extra.page")}</span>
+              <select className={s.select} value={a.page ?? 0} disabled={disabled}
+                      onChange={(e) => { const page = Number(e.target.value); set(i, { ...a, front: page === 1, page: page || undefined }); }}>
+                <option value={0}>{t("copies.extra.pageAny")}</option>
+                {[1, 2, 3, 4].map((p) => <option key={p} value={p}>{t("copies.extra.pageN", { n: num(lang, p) })}</option>)}
+              </select></label>}
             {list(i, "decks", "copies.extra.deck", "copies.extra.addDeck", 0)}
             {list(i, "bodies", "copies.extra.text", "copies.extra.addText", 1)}
             {!single && filled(a.titles).length > 0 && mixes > 1 && <span className={s.faint}>{count >= mixes

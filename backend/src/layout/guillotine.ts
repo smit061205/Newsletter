@@ -292,7 +292,9 @@ export async function stretchTo(mod: Module, height: number, m: Measurer): Promi
   if (r < 0.5) return out;
   const id = out.story.id;
   const isDeck = (e: Element) => e.id.startsWith(`${id}-d`);
-  const isHead = (e: Element) => e.id.startsWith(`${id}-h`) || e.id.startsWith(`${id}-k`);
+  // (photos above the headline stay at the top with it, 9 Dec)
+  const isHead = (e: Element) => e.id.startsWith(`${id}-h`) || e.id.startsWith(`${id}-k`)
+    || (!!out.photoFirst && (e.id.startsWith(`${id}-photo`) || e.id.startsWith(`${id}-cap`)));
   const hasDeck = out.elements.some(isDeck);
   const a = hasDeck ? Math.min(HEAD_SPREAD, r / 2) : 0; // under the headline (the deck moves down)
   // (a sub-heading in a box in the text, looks.ts: both its spaces under the headline, as blocks.ts stretchOf counts them)

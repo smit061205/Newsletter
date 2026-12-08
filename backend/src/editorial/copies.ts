@@ -37,7 +37,7 @@ import { checkFacts } from "./facts.ts";
 import { browserServer, closeBrowser } from "../browser.ts";
 import { profile } from "../profile.ts";
 import { sisterOut, sisterStore } from "../sister.ts";
-import { alwaysPrinted, isAavtikal, newsDay, sectionsDay, wordForWord, type Ad, type Edit, type Release, type Store, type Story } from "../store.ts";
+import { alwaysPrinted, type Arrange, isAavtikal, newsDay, sectionsDay, wordForWord, type Ad, type Edit, type Release, type Store, type Story } from "../store.ts";
 import { asIs, DEFAULT_MODEL, env, numbersNotIn, openRouter, SYSTEM } from "./rewrite.ts";
 import { settable, wordCount } from "./quality.ts";
 import { applyTextEdits, droppedBy, foreignLetters } from "../layout/stories.ts";
@@ -102,7 +102,11 @@ export interface Batch {
  * Either one's body may print shortened to fit (editorial/shorten.ts), its titles and photos never changed. */
 export interface Article { titles: string[]; decks: string[]; bodies: string[]; photos: string[]; must?: boolean;
   /** on every copy's front page (8 Dec) */
-  front?: boolean }
+  front?: boolean;
+  /** on this page (from 2) in every copy (9 Dec) */
+  page?: number;
+  /** printed exactly as given: its whole text, all its photos (9 Dec) */
+  exact?: boolean }
 
 /** The n-th (from 1) of every mix of one from each list, in turn: each list
  * steps on with every copy; a mix already used gives way to the next unused
@@ -135,9 +139,22 @@ export function articleFor(a: Article, n: number): { title: string; deck: string
 }
 
 /** How many of an article's photos copy n prints: a mix of 2, 3 and 1, as many as there are (the editor, 3 Nov). */
+// (four too, two above two: 9 Dec, the editor -- "if we have given 4 images, it should take variable number of images each time")
 export function photoCount(photos: number, n: number): number {
-  const mix = [2, 3, 1].filter((k) => k <= photos);
+  const mix = [2, 3, 1, 4].filter((k) => k <= photos);
   return mix.length ? mix[(n - 1) % mix.length] : 0;
+}
+
+/** Where article `i`'s photos and sub-heading go in copy n: each copy its own, and each article in a copy
+ * its own (the editor, 9 Dec: "the 5 copies that we made had the same placement of images in the articles").
+ * One photo: beside the text on the right or the left, or across it above or under the headline; several:
+ * across it above or under the headline. The sub-heading: under the headline, in a box at the top of the
+ * text, on a band, or in a box in the middle of it -- turning at another pace, so the two make new pairs. */
+export function arrangeFor(photos: number, i: number, n: number): Arrange | undefined {
+  const PHOTO: NonNullable<Arrange["photo"]>[] = photos === 1 ? ["right", "left", "above", "below"] : photos > 1 ? ["below", "above"] : [];
+  const DECK: NonNullable<Arrange["deck"]>[] = ["under", "top", "band", "middle"];
+  const k = n - 1 + i;
+  return { ...(PHOTO.length ? { photo: PHOTO[k % PHOTO.length] } : {}), deck: DECK[(k + Math.floor((n - 1) / DECK.length)) % DECK.length] };
 }
 
 /** The fixed article `i` as copy n prints it: a story of its own, kept whole (store.ts wordForWord).
@@ -145,14 +162,17 @@ export function photoCount(photos: number, n: number): number {
 function articleStory(a: Article, i: number, n: number, date: string, store?: Store): Story {
   const { title, deck, body: text, photo } = articleFor(a, n);
   // (the lengths its body was shortened to for the day, shorten.ts; the same text, the same lengths)
-  const cut = store ? cutsOf(store, date, text) : { cuts: [], whole: true };
+  // (one printed exactly as given: never shortened, 9 Dec)
+  const cut = store && !a.exact ? cutsOf(store, date, text) : { cuts: [], whole: true };
   const body = text.split(/\n+/).map((p) => p.trim()).filter(Boolean).join("\n\n");
   const from = photo ? a.photos.indexOf(photo) : 0;
-  const photos = Array.from({ length: photoCount(a.photos.length, n) }, (_, k) => a.photos[(from + k) % a.photos.length]);
+  // (exactly as given: all of them, four at most -- two above two)
+  const photos = Array.from({ length: a.exact ? Math.min(4, a.photos.length) : photoCount(a.photos.length, n) }, (_, k) => a.photos[(from + k) % a.photos.length]);
   return { id: `z-fixed-${i + 1}`, releaseId: null, date, kicker: "", headline: title.trim(), deck: deck.trim(), bodies: { long: body, medium: body, short: body },
            // (one not ticked: before the day's news, but giving way when the pages run out)
            priority: a.must ? 2 : 1, page: null, photo, photos, caption: "", source: a.must ? "fixed:copy" : "given:copy", model: "as-is", needsReview: false,
-           ...(a.front ? { front: true } : {}),
+           ...(a.front ? { front: true } : {}), ...(a.page && a.page > 1 && !a.front ? { onPage: a.page } : {}), ...(a.exact ? { exact: true } : {}),
+           ...(arrangeFor(photos.length, i, n) ? { arrange: arrangeFor(photos.length, i, n)! } : {}),
            ...(cut.cuts.length ? { cuts: { bodies: cut.cuts.map((c) => c.split(/\n+/).map((p) => p.trim()).filter(Boolean).join("\n\n")), whole: cut.whole } } : {}) };
 }
 /** The day's stories that are the same news as one of the customer's articles (2 Nov): each copy
@@ -881,7 +901,7 @@ export async function makeCopies(store: Store, date: string, opts: { count: numb
       if (mlas.length) Object.assign(base, { birthday: mlas });
     }
     for (const [i, a] of (opts.articles ?? []).entries()) {
-      say(`article ${i + 1}${a.front ? ", on the front page" : a.must ? ", always printed" : ", printed while there's room"}: ${a.titles.length} title(s), ${a.decks.length} sub-heading(s), ${a.bodies.length} text(s), ${a.photos.length} photo(s)${a.photos.length > 1 ? `, 1 to ${Math.min(3, a.photos.length)} to a copy` : ""}, in turn`);
+      say(`article ${i + 1}${a.front ? ", on the front page" : a.page ? `, on page ${a.page}` : a.must ? ", always printed" : ", printed while there's room"}${a.exact ? ", exactly as given" : ""}: ${a.titles.length} title(s), ${a.decks.length} sub-heading(s), ${a.bodies.length} text(s), ${a.photos.length} photo(s)${a.photos.length > 1 && !a.exact ? `, 1 to ${Math.min(4, a.photos.length)} to a copy` : ""}, in turn`);
     }
     // each copy's editor's column its own, none another copy has (15 Nov; 28 Nov: "it shouldn't get repeated
     // for any copies upto any amount of copies"): first the paper's website's articles the day's paper doesn't
