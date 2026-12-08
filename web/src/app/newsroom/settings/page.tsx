@@ -58,6 +58,12 @@ export default function SettingsPage() {
           <label className={s.switch}><input type="checkbox" checked={x.notify} onChange={(e) => save({ notify: e.target.checked })} /><span>{t("settings.notify")}</span></label>
         </section>
 
+        <section className={s.card}>
+          <h2 className={s.cardTitle}>{t("settings.look")}</h2>
+          <label className={s.switch}><input type="checkbox" checked={x.colourBoxes} onChange={(e) => save({ colourBoxes: e.target.checked })} /><span>{t("settings.look.on")}</span></label>
+          <p className={s.muted}>{t("settings.look.body")}</p>
+        </section>
+
         <WakeCard runAt={status?.runAt ?? x.runAt} />
 
         <UpdateCard busy={!!status?.running} />

@@ -29,6 +29,7 @@ import type { FillerCount } from "./fit.ts";
 import type { Measurer } from "./measure.ts";
 import { outranks, rankOf, renderPlaced, tombstoned, type Band, type PlacedModule } from "./pack.ts";
 import { related } from "./stories.ts";
+import { dress, plain } from "./looks.ts";
 import { BODY, FRONT_MOST, GAP, GRID, LEAD_FULL_WIDTH, PT } from "./typography.ts";
 
 export interface EnginePage {
@@ -198,6 +199,8 @@ export async function layOut(args: {
   modular?: boolean;
   /** a repair (pipeline.ts): pages of the last try that passed, by number, kept as they are */
   keep?: Map<number, EnginePage>;
+  /** on trial (looks.ts): a little colour on each page, chosen from the seed ("frames": every story framed too) */
+  looks?: boolean | "frames";
   log: (s: string) => void; progress?: (done: number, total: number, what: string) => void;
 }): Promise<EngineResult> {
   const { m, log } = args;
@@ -261,6 +264,8 @@ export async function layOut(args: {
   if (tooShort.length) log(`  shorter than ${MIN_WORDS} words, left out: ${tooShort.map((s) => s.id).join(", ")}`);
   args = { ...args, pool: args.pool.filter((s) => !tooShort.includes(s)) };
   const blocks = new Blocks(m, ladders);
+  if (args.looks) blocks.lookSeed = args.seed;
+  if (args.looks === "frames") blocks.lookFrames = true;
   log(`  lengths: ${[...ladders.values()].reduce((a, r) => a + r.length, 0)} for ${ladders.size} stories (${secs(t0)}s)`);
   const t1 = Date.now();
 
@@ -761,6 +766,25 @@ async function pageModel(n: number, stories: Story[], band: Band, ads: Ad[], blo
   const oneColumn = anyWidth || ads.some((a) => colsOf(a) === 1 || colsOf(a) === GRID.columns - 1);
   // (a story that can't be set at its rank, a rank lower: blocks.settable)
   const ranks = await Promise.all(stories.map((s, i) => blocks.settable(s, rankOf(s, i === 0), oneColumn)));
+  // the paper's colour (looks.ts; the colourBoxes switch, on by default): a little colour on the page, chosen from the paper's
+  // seed and measured as it prints -- a story that can't be set at its rank so keeps its plain look
+  if (blocks.lookSeed !== undefined) {
+    const dressed = dress(n, stories, ranks, blocks.lookSeed, blocks.lookFrames);
+    for (const [i, s] of dressed.entries()) {
+      if (!s.look) continue;
+      const sets = async (r: number) => {
+        for (const cols of blocks.widths(s, r, oneColumn)) if ((await blocks.options(s, r, cols)).length) return true;
+        return false;
+      };
+      if (await sets(ranks[i])) continue;
+      // (else a rank lower, where one can be: its headline a step smaller -- never the page's lead)
+      const lower = i > 0 ? await blocks.settable(s, ranks[i], oneColumn) : ranks[i];
+      if (lower !== ranks[i] && await sets(lower)) { ranks[i] = lower; continue; }
+      dressed[i] = plain(s);
+      log(`  page ${n}: ${s.id} can't be set with its colour: left plain`);
+    }
+    stories = dressed;
+  } else if (stories.some((s) => s.look)) stories = stories.map(plain);
   // every story's settings at every width it may take (measured once, shared by all designs)
   const table = new Map<string, Option[]>();
   for (const [i, s] of stories.entries()) {
@@ -1143,7 +1167,10 @@ async function solvePage(n: number, stories: Story[], band: Band, ads: Ad[], blo
   candidates.sort((a, b) => a.cost - b.cost);
   // the cheapest few set out, judged as a reader sees them: headline sizes
   // follow importance, no two level headlines side by side the same size
-  let best: { page: EnginePage; cost: number; penalty: number; fills: Extract<Block, { kind: "fill" }>[] } | null = null;
+  type Laid = { page: EnginePage; cost: number; penalty: number; fills: Extract<Block, { kind: "fill" }>[] };
+  let best: Laid | null = null;
+  // (the cheapest ten: a design whose gaps can't all be filled gives way to the next, below)
+  const ranked: Laid[] = [];
   let looked = 0;
   const queue = [...candidates];
   for (let q = 0; q < queue.length; q++) {
@@ -1186,13 +1213,16 @@ async function solvePage(n: number, stories: Story[], band: Band, ads: Ad[], blo
     }
     // (a page with a strip by a one-column ad: no more stories down one column than it takes)
     const total = cost + penalty + 100 * placed.filter((p) => p.module.cols === 1).length;
-    if (!best || total < best.cost) {
+    if (ranked.length < 3 || total < ranked[ranked.length - 1].cost) {
       const elements = renderPlaced(placed);
       const boxes: Element[] = [
         ...placed.map((p) => ({ id: p.module.story.id, kind: "rect" as const, x: p.x, y: p.y, width: p.module.width, height: p.module.height })),
         ...got.ads.map((a) => ({ id: a.id, kind: "rect" as const, x: a.x, y: a.y, width: a.width, height: a.height })),
       ];
-      best = { page: { page: n, placed, ads: got.ads, elements, blocks: boxes, design: sig }, cost: total, penalty, fills: got.fills };
+      ranked.push({ page: { page: n, placed, ads: got.ads, elements, blocks: boxes, design: sig }, cost: total, penalty, fills: got.fills });
+      ranked.sort((a, b) => a.cost - b.cost);
+      ranked.length = Math.min(ranked.length, 10);
+      best = ranked[0];
     }
     if (penalty === 0 && !placed.some((p) => p.module.cols === 1)) break;
   }
@@ -1213,19 +1243,43 @@ async function solvePage(n: number, stories: Story[], band: Band, ads: Ad[], blo
     const again = await solvePage(n, stories, band, ads, blocks, m, modular, rng, avoid, log, round, fill, shortBy, last, leadWide, undefined, gapOf(best.fills), anyWidth);
     if (again.page) return again;
   }
-  // the design's filler blocks, filled with copy (layout/fill.ts)
+  // the design's filler blocks, filled with copy (layout/fill.ts). Where they can't all be filled
+  // (8 Dec's English sample with the colour on: a one-column gap by the front page's lead whose one
+  // fitting cut left four lines, too few for another item, and the page at its 6 stories), the next
+  // design no worse by the paper's rules with gaps of other sizes, filled the same way: the first
+  // leaving none kept, else the one leaving the least white, the held stories as it left them
   if (best?.fills.length) {
-    const page = best.page;
-    const extra: Element[] = [];
-    const avoid = page.placed.map((p) => p.module.story.headline);
-    for (const f of best.fills) {
-      const smallest = Math.min(...page.placed.filter((p) => p.module.headSize > 0).map((p) => p.module.headSize));
-      const room = n === 1 ? FRONT_MOST - page.placed.length : Infinity;
-      const got = room > 0 ? await fillInTurn(n, f.col, f.cols, f.y, f.height, fill, avoid, smallest, room) : null;
-      if (!got) { log(`  page ${n}: nothing found for a ${f.cols}-column gap (${(f.height / PT).toFixed(0)}pt)`); continue; }
-      page.placed.push(...got.placed);
-      extra.push(...got.elements);
+    const before = [...fill.held];
+    let kept: { at: Laid; placed: PlacedModule[]; extra: Element[]; white: number; held: Story[] } | null = null;
+    const tried = new Set<string>();
+    for (const at of ranked) {
+      if (at !== best && at.penalty > best.penalty) continue;
+      // (gaps of the sizes already tried fill the same way: 8 Dec's had four designs of one gap's size)
+      const sizes = at.fills.map((f) => `${f.cols}x${Math.round(f.height)}`).sort().join("+");
+      if (tried.has(sizes)) continue;
+      tried.add(sizes);
+      fill.held.splice(0, fill.held.length, ...before);
+      const placed: PlacedModule[] = [], extra: Element[] = [];
+      let white = 0;
+      const avoid = at.page.placed.map((p) => p.module.story.headline);
+      for (const f of at.fills) {
+        const smallest = Math.min(...[...at.page.placed, ...placed].filter((p) => p.module.headSize > 0).map((p) => p.module.headSize));
+        const room = n === 1 ? FRONT_MOST - at.page.placed.length - placed.length : Infinity;
+        const got = room > 0 ? await fillInTurn(n, f.col, f.cols, f.y, f.height, fill, avoid, smallest, room) : null;
+        if (!got) { log(`  page ${n}: nothing found for a ${f.cols}-column gap (${(f.height / PT).toFixed(0)}pt)`); white += f.height * f.cols; continue; }
+        placed.push(...got.placed);
+        extra.push(...got.elements);
+        if (got.left >= 1.5 * BODY.pitch) white += got.left * f.cols;
+      }
+      if (!kept || white < kept.white) kept = { at, placed, extra, white, held: [...fill.held] };
+      if (white === 0) break;
+      log(`  page ${n}: its gaps can't all be filled (${(white / PT).toFixed(0)}pt left white): the next design tried`);
     }
+    fill.held.splice(0, fill.held.length, ...kept!.held);
+    best = kept!.at;
+    const page = best.page;
+    page.placed.push(...kept!.placed);
+    const extra = kept!.extra;
     // a filler's headline level with a neighbour's, the same size: a column rule between them
     for (const a of page.placed) for (const b of page.placed) if (a !== b && tombstoned(a, b)) b.ruleLeft = true;
     page.elements = renderPlaced(page.placed, extra);

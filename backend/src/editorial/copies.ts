@@ -677,7 +677,7 @@ export async function copiesIn(store: Store, specFile: string) {
       store.db.exec("insert or replace into fitted select * from src.fitted where key like 'plan%'");
       // the editor's choice of sample ads (none at all, or not these): 26 Oct's
       // copies printed seven sample ads with them switched off
-      store.db.exec("insert or replace into settings select * from src.settings where key in ('samplesOn', 'samplesOff')");
+      store.db.exec("insert or replace into settings select * from src.settings where key in ('samplesOn', 'samplesOff', 'colourBoxes')");
     } finally { store.db.exec("detach database src"); }
     // a sister paper's own ads and edits, in place of the day's (sister.ts)
     if (spec.ads) {
@@ -845,7 +845,9 @@ async function layOutUnique(store: Store, tasks: Task[], seen: string[], say: Sa
 }
 
 /** Make `count` copies of the day's paper, in `lang` (in the background). */
-export async function makeCopies(store: Store, date: string, opts: { count: number; reword: Reword; shuffle: Shuffle; lang?: Lang; articles?: Article[]; pages?: number; birthday?: boolean; log: Say }): Promise<Batch> {
+export async function makeCopies(store: Store, date: string, opts: { count: number; reword: Reword; shuffle: Shuffle; lang?: Lang; articles?: Article[]; pages?: number; birthday?: boolean; log: Say;
+  /** only this copy of the `count` (from 1), made as it would be among them: one that came out wrong made again (5 Dec) */
+  only?: number }): Promise<Batch> {
   const lang = opts.lang ?? (profile.language.lang as Lang);
   const day = dayOf(store, date);
   const batch: Batch = { kind: "copies", date, count: opts.count, reword: opts.reword, shuffle: opts.shuffle, lang, status: "running",
@@ -947,7 +949,7 @@ export async function makeCopies(store: Store, date: string, opts: { count: numb
       item: { n: i + 1, pdf: copyFile(date, i + 1), seed: i + 1 + (translate ? 1000 * LANGS.indexOf(lang) : 0),
               ...(columnsOf[i]?.length ? { column: columnsOf[i] } : {}),
               ...(profile.editorial.columnTitle ? { columnStories: mine[i] } : {}) },
-    }));
+    })).filter((t) => !opts.only || t.item.n === opts.only);
     const finished = tracker(batch, tasks.length);
     await layOutUnique(store, tasks, day.seen, say, (t, f) => {
       finished(t);

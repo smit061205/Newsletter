@@ -6,6 +6,7 @@ import type { Element } from "@ck/shared/contract";
 import { wordForWord, type Story } from "../store.ts";
 import type { Measurer } from "./measure.ts";
 import { buildModule, place, type Module, type PhotoMode, type Variant } from "./module.ts";
+import { lookKey } from "./looks.ts";
 import { BODY, GAP, GRID, INK, PT } from "./typography.ts";
 
 export interface Band { top: number; bottom: number }
@@ -69,9 +70,17 @@ export const headlineHeavy = (m: Module) => m.headSize > 0 && m.rank < 5 && m.he
 export function renderPlaced(placed: PlacedModule[], extra: Element[] = []): Element[] {
   const gap = GAP.betweenStories;
   const elements: Element[] = [];
+  // (on trial, looks.ts: a story on a soft background or in a coloured frame -- the box its rule)
+  const boxed = (q: PlacedModule) => !!q.module.box;
   for (const p of placed) {
+    const box = p.module.box;
+    if (box) {
+      elements.push({ id: `${p.module.story.id}-box`, kind: "rect", articleId: p.module.story.id, x: p.x, y: p.y, width: p.module.width, height: p.module.height,
+                      ...(box.fill ? { fill: box.fill } : {}), ...(box.stroke ? { stroke: box.stroke, strokeWidth: 1.2 * PT } : {}) });
+    }
     elements.push(...place(p.module.elements, p.x, p.y));
-    if (p.ruleLeft) {
+    const besideBox = placed.some((q) => boxed(q) && q.col + q.module.cols === p.col && q.y < p.y + p.module.height && p.y < q.y + q.module.height);
+    if (p.ruleLeft && !box && !besideBox) {
       const rx = p.x - GRID.gutter / 2;
       elements.push({ id: `${p.module.story.id}-vrule`, kind: "line", articleId: p.module.story.id,
                       x1: rx, y1: p.y, x2: rx, y2: p.y + p.module.height, color: INK, width: GAP.storyRule });
@@ -79,7 +88,7 @@ export function renderPlaced(placed: PlacedModule[], extra: Element[] = []): Ele
     // the story above, sharing columns, ending in the space just over this one
     // (exactly the gap, or a little short of it): the rule halfway between
     const above = placed.filter((q) => q !== p && Math.min(q.col + q.module.cols, p.col + p.module.cols) > Math.max(q.col, p.col))
-      .filter((q) => !q.module.story.editorsColumn) // (its frame is the rule)
+      .filter((q) => !q.module.story.editorsColumn && !boxed(q)) // (its frame is the rule)
       .map((q) => q.y + q.module.height).filter((b) => b <= p.y - gap + 2 && b > p.y - gap - 2 * BODY.pitch);
     // the editor's column framed: a thin line round the whole of it
     if (p.module.story.editorsColumn) {
@@ -89,7 +98,7 @@ export function renderPlaced(placed: PlacedModule[], extra: Element[] = []): Ele
       }
       continue;
     }
-    if (above.length && GAP.storyRule > 0) {
+    if (above.length && GAP.storyRule > 0 && !box) {
       const ry = (Math.max(...above) + p.y) / 2;
       elements.push({ id: `${p.module.story.id}-rule`, kind: "line", articleId: p.module.story.id,
                       x1: p.x, y1: ry, x2: p.x + p.module.width, y2: ry, color: INK, width: GAP.storyRule });
@@ -108,7 +117,7 @@ export class Packer {
   }
 
   module(story: Story, rank: number, cols: number, variant: Variant, mode: PhotoMode = 0): Promise<Module> {
-    const key = `${story.id}|${rank}|${cols}|${variant}|${mode}`;
+    const key = `${story.id}|${rank}|${cols}|${variant}|${mode}|${lookKey(story)}`;
     if (!this.cache.has(key)) this.cache.set(key, buildModule(story, rank, cols, variant, this.m, mode));
     return this.cache.get(key)!;
   }

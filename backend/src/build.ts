@@ -757,6 +757,10 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       pool, bands, ads, m, store: opts.copy?.store ?? store, releases, ...(originals && !opts.copy?.translate ? { originals } : {}), longer: !opts.copy, ...(leadLonger ? { leadLonger } : {}), toFit: modular && !!opts.copy, ...(longerBy ? { longerBy } : {}), columnPicks, ...(columnPage ? { columnPage } : {}), ...(columnOnly.length ? { columnOnly: columnOnly.map((x) => x.id) } : {}), ...(mustPage ? { mustPage } : {}),
       // (a page repaired alone is planned exactly: it has already failed by trial)
       modular, ...(keep ? { keep } : {}), ...(noItems ? { noItems } : {}),
+      // (a little colour on each page, layout/looks.ts: the paper's style since 8 Dec, the developer;
+      // Settings' switch turns it off for plain pages; CK_COLOUR_BOXES=0 plain, =frames every story framed)
+      ...(process.env.CK_COLOUR_BOXES === "frames" ? { looks: "frames" as const }
+        : process.env.CK_COLOUR_BOXES === "1" || (process.env.CK_COLOUR_BOXES !== "0" && store.setting("colourBoxes", true)) ? { looks: true } : {}),
       seed: opts.copy ? 1 + Math.floor(opts.copy.rng() * 2 ** 30) : (seedOf(date) + (opts.seedShift ?? 0) * 7919) % 2 ** 30,
       ...(opts.copy?.shuffle === "samePage" ? { fixedPage: opts.copy.pageOf } : fixedPage ? { fixedPage } : {}),
       date, fillers, log, ...(opts.mend && !opts.copy ? { mend: opts.mend } : {}),

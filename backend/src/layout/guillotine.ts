@@ -295,7 +295,8 @@ export async function stretchTo(mod: Module, height: number, m: Measurer): Promi
   const isHead = (e: Element) => e.id.startsWith(`${id}-h`) || e.id.startsWith(`${id}-k`);
   const hasDeck = out.elements.some(isDeck);
   const a = hasDeck ? Math.min(HEAD_SPREAD, r / 2) : 0; // under the headline (the deck moves down)
-  const b = Math.min(HEAD_SPREAD, r - a); // under the sub-heading (photo and body move down)
+  // (a sub-heading in a box in the text, looks.ts: both its spaces under the headline, as blocks.ts stretchOf counts them)
+  const b = Math.min((!hasDeck && out.deckSize > 0 ? 2 : 1) * HEAD_SPREAD, r - a); // under the sub-heading (photo and body move down)
   const shift = (e: Element, d: number): Element => (d === 0 || e.kind === "path" ? e : e.kind === "line" ? { ...e, y1: e.y1 + d, y2: e.y2 + d } : { ...e, y: e.y + d });
   const elements = out.elements.map((e) => (isHead(e) ? e : isDeck(e) ? shift(e, a) : shift(e, a + b)));
   return { ...out, elements, height: out.height + a + b };
