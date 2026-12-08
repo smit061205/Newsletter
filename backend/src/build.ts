@@ -33,7 +33,7 @@ import { acquireBrowser, releaseBrowser } from "./browser.ts";
 import { neverSharp, place, spanWidth } from "./layout/module.ts";
 import { birthdayCard, type Mla } from "./editorial/birthdays.ts";
 import { imageSize } from "./ingest/pib.ts";
-import { DPI, FACES, FONTS, GRID, MAX_STORY_COLS, PAGE } from "./layout/typography.ts";
+import { DPI, FACES, FONTS, FRONT_MOST, GRID, MAX_STORY_COLS, PAGE } from "./layout/typography.ts";
 import { profile } from "./profile.ts";
 import { wordCount } from "./editorial/quality.ts";
 import { paperArticleStories } from "./editorial/articles.ts";
@@ -350,6 +350,8 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
   const m = await Measurer.open(FONTS, FACES);
   let planCost = 0;
   let planEntries: BuildReport["plan"] = [];
+  /** the stories the editor chose for the front page, his lead first (8 Dec): checked on page 1 (gate S17) */
+  let frontIds: string[] = [];
   // (stories taken out as the same news as one kept: reported with those left out)
   const sameNews: Story[] = [];
   // (and those the plan finds out of date by the time the paper is read)
@@ -425,6 +427,10 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       .sort(byRank);
     // the editorial plan ranks the day's stories (an editor's own rank wins)
     const rankedByEditor = new Set(edits.filter((e) => typeof e.change.priority === "number").map((e) => e.storyId));
+    // (his own lead: a story he ranked "the lead" himself)
+    const ownLead = (s: Story | undefined) => !!s && rankedByEditor.has(s.id) && s.priority === 1;
+    // (a story he chose for the front page is his choice too: kept in, never ranked again by the plan, 8 Dec)
+    for (const s of pool) if (s.front) rankedByEditor.add(s.id);
     // (a copy ranks as the day's paper did, its plan given; none when the day's had none: not asked again)
     const planned = opts.copy?.plan ? (opts.copy.plan.length ? { plan: opts.copy.plan, cost: 0 } : null) : await planDay(store, date, pool, { log });
     // the sub-headings the AI wrote meanwhile, on the stories laid out
@@ -490,6 +496,15 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       : words(s) < SHORT_WORDS ? { ...s, priority: Math.max(s.priority, 4) }
       : s.priority === 1 && words(s) < LEAD_WORDS ? { ...s, priority: 2 } : s))
       .sort(byRank);
+    // the editor's own lead leads (8 Dec, the developer: the plan ranks a few stories a lead
+    // too, and one of them with a photo or a longer text came first)
+    {
+      const his = pool.find(ownLead);
+      if (his && pool[0] !== his) {
+        pool = [his, ...pool.filter((s) => s !== his)];
+        log(`  the lead: ${his.id} (the editor's own)`);
+      }
+    }
     // the front page's lead: a story long enough to carry a lead's headline, an
     // important one with a photo first (28 Oct: the plan made a 134-word radio
     // item the lead; too short for a lead's headline, page 1 had none) -- the editor's own lead stands
@@ -591,7 +606,8 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       const spread = c.shuffle === "anywhere" ? 4 : 2.5;
       const shuffled = (list: Story[]) => {
         const lead = c.lead && list.some((s) => s.id === c.lead) ? c.lead : list[0]?.id;
-        const keyed = list.map((s) => ({ s, k: c.shuffle === "keepLead" && s.id === lead ? -Infinity : s.priority + c.rng() * spread }));
+        // (the editor's own lead first, then his front-page stories: a translated paper translates them first)
+        const keyed = list.map((s) => ({ s, k: ownLead(s) || (c.shuffle === "keepLead" && s.id === lead) ? -Infinity : s.front ? s.priority - 1e6 : s.priority + c.rng() * spread }));
         return keyed.sort((a, b) => a.k - b.k).map((x) => x.s);
       };
       // (the copy's fixed articles, as given: never reworded)
@@ -645,7 +661,12 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       // (any story anywhere: each copy led by its turn of the stories that can lead, most important first --
       // 14 Nov, the developer: "the lead story should also change"; all 8 copies had the day's)
       const can = c.shuffle === "anywhere" && c.number ? pool.filter(leads).sort(byRank) : [];
-      if (can.length > 1) {
+      // (the editor's own lead leads every copy: 8 Dec, the developer)
+      const his = pool.find(ownLead);
+      if (his) {
+        pool = [his, ...pool.filter((s) => s !== his)];
+        log(`  the lead: ${his.id} (the editor's own)`);
+      } else if (can.length > 1) {
         // (a try after one whose front page failed -- its lead's photo left out, or white space -- takes the
         // next in turn: 5 Dec's copy 31 came out four times with the same front page, its lead's photo out
         // and a strip 6 cm deep empty under it, though the same lead with the same photo printed in copy 13)
@@ -663,9 +684,20 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
         }
       }
     }
+    // the stories the editor chose for the front page, and a customer's articles ticked for it: on page 1
+    // of the paper and every copy (8 Dec, the developer: "give me the power to select what news goes into
+    // first page on paper and copies also"), his own first, as many as the page holds beside its lead
+    {
+      const chosen = pool.slice(1).filter((s) => s.front && !opts.sections).sort((a, b) => Number(wordForWord(a)) - Number(wordForWord(b)));
+      const front = chosen.slice(0, FRONT_MOST - 1).map((s) => s.id);
+      if (chosen.length > front.length) log(`  chosen for the front page, no room there beside the ${FRONT_MOST - 1} others: ${chosen.slice(front.length).map((s) => s.id).join(", ")}`);
+      if (front.length) log(`  chosen for the front page: ${front.join(", ")}`);
+      frontIds = opts.sections ? [] : [...(ownLead(pool[0]) || pool[0]?.front ? [pool[0].id] : []), ...front];
+    }
+    const front = frontIds.filter((id) => id !== pool[0]?.id);
     // the editor's column never the front page's lead; a copy's its turn of the day's best few, on its
     // turn of pages 2, 3 and 4 (14 Nov: 7 of 8 copies had the same story in it, all on page 4)
-    columnPicks = columnPicks.filter((id) => id !== pool[0]?.id && !opts.copy?.notColumn?.includes(id));
+    columnPicks = columnPicks.filter((id) => id !== pool[0]?.id && !front.includes(id) && !opts.copy?.notColumn?.includes(id));
     let columnPage: number | undefined;
     if (opts.copy?.number && opts.copy.shuffle !== "samePage" && columnPicks.length && !opts.copy.columnStories) {
       const k = opts.copy.number - 1;
@@ -679,7 +711,7 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     let mustPage: Map<string, number> | undefined;
     if (opts.copy?.number && opts.copy.shuffle !== "samePage" && total > 1) {
       const n = opts.copy.number;
-      const musts = pool.slice(1).filter((s) => alwaysPrinted(s) || wordForWord(s)).sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
+      const musts = pool.slice(1).filter((s) => (alwaysPrinted(s) || wordForWord(s)) && !front.includes(s.id)).sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
       mustPage = new Map(musts.map((s, k) => [s.id, 1 + (k + n - 1) % total]));
       if (musts.length) log(`  the articles' pages, copy ${n}'s turn: ${musts.map((s) => `${s.id} p${mustPage!.get(s.id)}`).join(", ")}`);
     }
@@ -727,7 +759,7 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     // every one that must print, leave plenty to choose from; the rest are left out for room
     const spares: Story[] = [];
     if (!opts.sections && pool.length > total * POOL_PER_PAGE) {
-      const mustPrint = (x: Story, i: number) => i === 0 || alwaysPrinted(x) || rankedByEditor.has(x.id) || columnPicks.includes(x.id);
+      const mustPrint = (x: Story, i: number) => i === 0 || alwaysPrinted(x) || rankedByEditor.has(x.id) || front.includes(x.id) || columnPicks.includes(x.id);
       let room = total * POOL_PER_PAGE - pool.filter(mustPrint).length;
       pool = pool.filter((x, i) => mustPrint(x, i) || room-- > 0 || !spares.push(x));
       log(`  the ${pool.length} likeliest stories weighed for the pages; ${spares.length} more left out for room`);
@@ -754,7 +786,7 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     // (a translated paper's stories too are written to their slots, in its language from their
     // releases' facts and read against them: whole translations left its columns uneven, 5 Nov)
     const v2: EngineResult = await layOut({
-      pool, bands, ads, m, store: opts.copy?.store ?? store, releases, ...(originals && !opts.copy?.translate ? { originals } : {}), longer: !opts.copy, ...(leadLonger ? { leadLonger } : {}), toFit: modular && !!opts.copy, ...(longerBy ? { longerBy } : {}), columnPicks, ...(columnPage ? { columnPage } : {}), ...(columnOnly.length ? { columnOnly: columnOnly.map((x) => x.id) } : {}), ...(mustPage ? { mustPage } : {}),
+      pool, bands, ads, m, store: opts.copy?.store ?? store, releases, ...(originals && !opts.copy?.translate ? { originals } : {}), longer: !opts.copy, ...(leadLonger ? { leadLonger } : {}), toFit: modular && !!opts.copy, ...(longerBy ? { longerBy } : {}), columnPicks, ...(columnPage ? { columnPage } : {}), ...(columnOnly.length ? { columnOnly: columnOnly.map((x) => x.id) } : {}), ...(mustPage ? { mustPage } : {}), ...(front.length ? { front } : {}),
       // (a page repaired alone is planned exactly: it has already failed by trial)
       modular, ...(keep ? { keep } : {}), ...(noItems ? { noItems } : {}),
       // (a little colour on each page, layout/looks.ts: the paper's style since 8 Dec, the developer;
@@ -961,6 +993,10 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     ...(opts.copy?.extras?.some(alwaysPrinted) ? [{ gate: "S16 every article ticked \"always print\" printed",
       pass: opts.copy.extras.every((x) => !alwaysPrinted(x) || printedIds.has(x.id)),
       detail: opts.copy.extras.filter((x) => alwaysPrinted(x) && !printedIds.has(x.id)).map((x) => x.id).join(", ") || "ok" }] : []),
+    // (the stories the editor chose for the front page, and his own lead, all on it: 8 Dec)
+    ...(frontIds.length ? [{ gate: "S17 the stories chosen for the front page printed on it",
+      pass: frontIds.every((id) => result.placed.some((p) => p.page === 1 && p.story.id === id)),
+      detail: frontIds.filter((id) => !result.placed.some((p) => p.page === 1 && p.story.id === id)).join(", ") || "ok" }] : []),
     { gate: "W no story across the whole page unless the editor allowed it",
       pass: !result.placed.some((p) => p.cols > MAX_STORY_COLS && !p.story.fullWidth),
       detail: result.placed.filter((p) => p.cols > MAX_STORY_COLS && !p.story.fullWidth).map((p) => `p${p.page} ${p.story.id} (${p.cols} columns)`).join(", ") || "ok" },

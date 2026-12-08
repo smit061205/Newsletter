@@ -42,7 +42,7 @@ export interface StoryRow {
   id: string; releaseId: number | null; date: string; kicker: string; headline: string; deck: string;
   bodies: { long: string; medium: string; short: string }; priority: number; photo: string | null; photos?: string[];
   caption: string; source: string; model: string; factCheck?: string; translatedFrom?: string; mergedFrom?: number[];
-  dropped: boolean; edited: boolean; page: number | null; cols: number | null; fullWidth?: boolean;
+  dropped: boolean; edited: boolean; page: number | null; cols: number | null; fullWidth?: boolean; front?: boolean;
 }
 export type AdPlace = "left" | "middle" | "right";
 /** Where on its page an ad goes: its first column (0 = left) and its top, in cm under the top of the news. */
@@ -95,7 +95,7 @@ export interface Birthday { date: string; age: number; mla: Mla; mail: MlaMail; 
 /** The paper's own mail, the birthday mails sent from it: its address, and whether its app password is set. */
 export interface MailAccount { from: string | null; password: boolean }
 export interface MlaBook { at: string | null; paperDate: string; mlas: Mla[]; upcoming: Birthday[]; account: MailAccount }
-export interface CopyArticle { titles: string[]; decks: string[]; bodies: string[]; photos: string[]; must?: boolean }
+export interface CopyArticle { titles: string[]; decks: string[]; bodies: string[]; photos: string[]; must?: boolean; front?: boolean }
 
 /** A batch's share done (0-1), and minutes left from how fast it has gone so far (or `guess` before it knows). */
 export function batchProgress(run: CopiesRun, guess: number): { share: number; minutes: number } {

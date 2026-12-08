@@ -95,9 +95,12 @@ const toBring = (a: Sized, b: Sized) => Number(sent(b)) - Number(sent(a)) || a.s
 /** The stories shared out over the pages: each page's list, most important first. */
 export function assign(sized: Sized[], rooms: number[], opts: { fixedPage?: Map<string, number>; rng?: () => number; front?: boolean;
   /** the page (from 1) a story may not go on: grim news, off the birthday card's page (7 Dec) */
-  notOn?: Map<string, number> }): { pages: Sized[][]; held: Sized[] } {
+  notOn?: Map<string, number>;
+  /** the stories the editor chose for the front page: on it first, and never moved off (8 Dec) */
+  toFront?: Set<string> }): { pages: Sized[][]; held: Sized[] } {
   const roomFront = (k: number, pages: Sized[][]) => k > 0 || opts.front === false || pages[0].length < FRONT_MOST || rooms.length === 1;
-  const barred = (s: Sized, k: number) => opts.notOn?.get(s.story.id) === k + 1;
+  const pinned = (s: Sized) => !!opts.toFront?.has(s.story.id);
+  const barred = (s: Sized, k: number) => opts.notOn?.get(s.story.id) === k + 1 || (pinned(s) && k !== 0);
   const pages: Sized[][] = rooms.map(() => []);
   const used = rooms.map(() => 0);
   const held: Sized[] = [];
@@ -108,11 +111,14 @@ export function assign(sized: Sized[], rooms: number[], opts: { fixedPage?: Map<
   const fill = Math.min(1.1, total / Math.max(1, room));
   const share = rooms.map((r, k) => (k === 0 || rooms.length === 1 ? Math.max(fill, Math.min(1, total / r)) * r
     : Math.max(0, total - Math.max(fill, Math.min(1, total / rooms[0])) * rooms[0]) / Math.max(1, room - rooms[0]) * r));
-  for (const [i, s] of sized.entries()) {
+  // (the lead and the editor's front-page stories placed first: the others share what's left of it)
+  const first = sized.filter((s, i) => i === 0 || pinned(s));
+  for (const s of [...first, ...sized.filter((x) => !first.includes(x))]) {
+    const i = sized.indexOf(s);
     const fixed = opts.fixedPage?.get(s.story.id);
     let p: number;
     if (fixed !== undefined) p = Math.min(rooms.length, fixed) - 1;
-    else if (i === 0) p = 0; // the lead: the front page
+    else if (i === 0 || pinned(s)) p = 0; // the lead, and the editor's choices: the front page
     else {
       // the page with the most room still wanted, the front page first for the
       // day's important stories; a page with a related story only if no other has room
@@ -138,7 +144,7 @@ export function assign(sized: Sized[], rooms: number[], opts: { fixedPage?: Map<
     if (short < 0 && long < 0) break;
     if (long >= 0) {
       // the least important story that isn't the page's first goes where there's room, else is held
-      const s = [...pages[long]].slice(1).sort((a, b) => toHold(a, b) || a.mid - b.mid)[0];
+      const s = [...pages[long]].slice(1).filter((x) => !pinned(x)).sort((a, b) => toHold(a, b) || a.mid - b.mid)[0];
       if (!s) break;
       pages[long] = pages[long].filter((x) => x !== s);
       const to = opts.fixedPage?.has(s.story.id) ? -1 : rooms.findIndex((r, k) => k !== long && !barred(s, k) && sum(k, "max") + s.mid < r * 1.05);
@@ -149,7 +155,7 @@ export function assign(sized: Sized[], rooms: number[], opts: { fixedPage?: Map<
     if (spare) { held.splice(held.indexOf(spare), 1); pages[short].push(spare); continue; }
     const from = opts.fixedPage ? -1 : rooms.findIndex((r, k) => k !== short && pages[k].length > 1 && sum(k, "min") < r * 0.9);
     if (from < 0) break;
-    const s = [...pages[from]].slice(1).filter((x) => !barred(x, short)).sort((a, b) => a.mid - b.mid)[0];
+    const s = [...pages[from]].slice(1).filter((x) => !barred(x, short) && !pinned(x)).sort((a, b) => a.mid - b.mid)[0];
     if (!s) break;
     pages[from] = pages[from].filter((x) => x !== s);
     pages[short].push(s);
@@ -189,6 +195,8 @@ export async function layOut(args: {
   columnOnly?: string[];
   /** the page (from 1) each story that must print takes its turn on, where it can: a copy's (build.ts, 15 Nov) */
   mustPage?: Map<string, number>;
+  /** the stories the editor chose for the front page (not its lead): on it, never on another (build.ts, 8 Dec) */
+  front?: string[];
   /** a translated paper: each story's words in its language for each of the day's paper's
    * (its release's facts go further in Urdu's longer wording: capped at the release's word
    * count, its stories were written short of their slots, 5 Nov) */
@@ -334,12 +342,15 @@ export async function layOut(args: {
   const rng = seeded(args.seed);
   // (only the open pages share out the stories: a repair keeps the pages that passed)
   const open = rooms.map((_, i) => i).filter((i) => !args.keep?.has(i + 1));
+  // the stories the editor chose for the front page: on it, never on another page (8 Dec)
+  const toFront = new Set(open.includes(0) ? (args.front ?? []).filter((id) => sized.some((s) => s.story.id === id)) : []);
+  if (toFront.size) log(`  chosen for the front page: ${[...toFront].join(", ")}`);
   // (the planned pages: the stories chosen by what each page's spaces can take. A copy
   // that keeps its stories on their pages shares nothing out)
   const sharing = (insideMost: number) =>
     share(sized, rooms, open, (i) => pageAds(i + 1), (i, list) => pageFits(i + 1, list.map((s) => s.story), args.bands[i], pageAds(i + 1), blocks, factsOf, log), rng, log, insideMost,
           args.columnPage === undefined ? undefined : args.columnPage - 1,
-          args.mustPage && new Map([...args.mustPage].map(([id, p]) => [id, p - 1])), new Map([...notOn].map(([id, p]) => [id, p - 1])));
+          args.mustPage && new Map([...args.mustPage].map(([id, p]) => [id, p - 1])), new Map([...notOn].map(([id, p]) => [id, p - 1])), toFront);
   let chosen = args.modular && !args.fixedPage ? await sharing(PAGE_MOST) : null;
   // every news the editor sent prints, however much (2 Nov): with some of it left over, the
   // inside pages take more stories, each written shorter (never under the paper's least words)
@@ -350,10 +361,10 @@ export async function layOut(args: {
   // (assign() counts only the pages laid out here: a fixed page, counted among them)
   const openFixed = args.fixedPage && new Map([...args.fixedPage].flatMap(([id, n]) => (open.includes(n - 1) ? [[id, open.indexOf(n - 1) + 1] as const] : [])));
   const openNotOn = new Map([...notOn].flatMap(([id, n]) => (open.includes(n - 1) ? [[id, open.indexOf(n - 1) + 1] as const] : [])));
-  const byRoom = chosen ? null : assign(sized, open.map((i) => rooms[i]), { fixedPage: openFixed, rng: args.seed ? rng : undefined, front: !args.keep?.has(1), notOn: openNotOn });
+  const byRoom = chosen ? null : assign(sized, open.map((i) => rooms[i]), { fixedPage: openFixed, rng: args.seed ? rng : undefined, front: !args.keep?.has(1), notOn: openNotOn, toFront });
   const held = chosen?.held ?? byRoom!.held;
   // (a story whose page is fixed goes on no other: the 8-page paper's section pages, 3 Nov)
-  const fixedOk = (s: Sized, i: number) => !args.fixedPage?.has(s.story.id) || args.fixedPage.get(s.story.id) === i + 1;
+  const fixedOk = (s: Sized, i: number) => (!args.fixedPage?.has(s.story.id) || args.fixedPage.get(s.story.id) === i + 1) && (!toFront.has(s.story.id) || i === 0);
   const mayGo = (s: Sized, i: number) => fixedOk(s, i) && notOn.get(s.story.id) !== i + 1;
   const shares: Sized[][] = chosen?.pages ?? rooms.map((_, i) => byRoom!.pages[open.indexOf(i)] ?? []);
   // the editor's column on an inside page, however the pages were evened out
@@ -447,7 +458,8 @@ export async function layOut(args: {
   // a page short of copy with no story left to give it: room for a filler
   const shortBy = new Map<number, number>();
   const fill: FillContext = { store: args.store, date: args.date, m, blocks, held: [], fillers: args.fillers, written: [], turn: Promise.resolve(), cost: 0, log,
-                              ...(args.fixedPage ? { pageOf: args.fixedPage } : {}), ...(args.noItems ? { noItems: args.noItems } : {}),
+                              ...(args.fixedPage || toFront.size ? { pageOf: new Map([...(args.fixedPage ?? []), ...[...toFront].map((id) => [id, 1] as const)]) } : {}),
+                              ...(args.noItems ? { noItems: args.noItems } : {}),
                               ...(notOn.size ? { notOn } : {}) };
   const tried = new Map<number, string>(); // page -> its stories when last tried
   let pagesDone = 0;
@@ -526,7 +538,7 @@ export async function layOut(args: {
       // (some designs short of the foot, some past it, none on it: a lesser story for another of
       // another length, the rest kept -- neither more nor fewer would help)
       if (d.short > 0 && d.long > 0) {
-        const out = shares[i].slice(1).filter((x) => !sent(x)).sort(toHold)[0];
+        const out = shares[i].slice(1).filter((x) => !sent(x) && !toFront.has(x.story.id)).sort(toHold)[0];
         const other = out && held.filter((x) => !sent(x) && mayGo(x, i) && (i > 0 || !x.story.editorsColumn) && Math.abs(x.mid - out.mid) > out.mid * 0.1).sort(toBring)[0];
         if (out && other) {
           held.splice(held.indexOf(other), 1, out);
@@ -556,7 +568,9 @@ export async function layOut(args: {
       if (d.short === 0 && d.long === 0 && narrowed.has(i) && shares[i].length > 1 && sum(i, "mid") <= rooms[i] && round < LAST) continue;
       if (d.short === 0 && d.long === 0 && narrowed.has(i) && shares[i].length > PAGE_FEWEST) {
         // a narrow story didn't help (26 Oct): the least important one held back
-        const s = shares[i].slice(1).sort((a, b) => toHold(a, b) || b.mid - a.mid)[0];
+        // (never one the editor chose for the front page)
+        const s = shares[i].slice(1).filter((x) => !toFront.has(x.story.id)).sort((a, b) => toHold(a, b) || b.mid - a.mid)[0];
+        if (!s) continue;
         shares[i] = shares[i].filter((x) => x !== s);
         held.push(s);
         log(`  page ${i + 1}: still no design: ${s.story.id} held back`);
@@ -615,7 +629,8 @@ export async function layOut(args: {
           log(`  page ${i + 1}: short of copy: ${s.story.id} moved here from page ${from + 1}`);
         }
       } else if (d.long > d.short && shares[i].length > 1) {
-        const s = shares[i].slice(1).sort((a, b) => toHold(a, b) || a.mid - b.mid)[0];
+        const s = shares[i].slice(1).filter((x) => !toFront.has(x.story.id)).sort((a, b) => toHold(a, b) || a.mid - b.mid)[0];
+        if (!s) continue;
         shares[i] = shares[i].filter((x) => x !== s);
         held.push(s);
         if (added.get(i)?.has(s.story.id)) bounced.set(i, (bounced.get(i) ?? new Set()).add(s.story.id));
@@ -669,14 +684,14 @@ export async function layOut(args: {
   // taken if none is exact (a gap is reported; a missing article is worse)
   // (then a customer's article not ticked "always print", in the place of the day's news only: it
   // gives way when the pages are his and the customer's, 7 Nov)
-  const must = (x: Sized) => alwaysPrinted(x.story) && !x.story.editorsColumn;
+  const must = (x: Sized) => (alwaysPrinted(x.story) || toFront.has(x.story.id)) && !x.story.editorsColumn;
   const stranded = [...held, ...shares.flatMap((p, i) => (pages[i] ? [] : p))].filter((x) => must(x) || wordForWord(x.story))
     .sort((a, b) => Number(must(b)) - Number(must(a)) || Number(wordForWord(b.story)) - Number(wordForWord(a.story)));
   for (const s of stranded) {
     let home = false;
     const order = new Map(sized.map((x, k) => [x.story.id, k]));
     // (the pages with the most lesser stories first, the front page last)
-    const lesserOf = (i: number) => shares[i].slice(1).filter((x) => !sent(x) && (must(s) || !wordForWord(x.story))).sort(toHold);
+    const lesserOf = (i: number) => shares[i].slice(1).filter((x) => !sent(x) && !toFront.has(x.story.id) && (must(s) || !wordForWord(x.story))).sort(toHold);
     // (grim news of his own on the birthday card's page only when no other page takes it)
     const last = (i: number) => Number(notOn.get(s.story.id) === i + 1);
     const tries = shares.map((_, i) => i).filter((i) => pages[i] && (must(s) ? fixedOk(s, i) : mayGo(s, i)) && lesserOf(i).length)
@@ -929,7 +944,11 @@ async function share(sized: Sized[], rooms: number[], open: number[], perPage: (
                      /** the page (index) each story that must print takes its turn on, where it can (a copy's) */
                      mustPage?: Map<string, number>,
                      /** the page (index) a story may not go on: grim news, off the birthday card's page (7 Dec) */
-                     notOn?: Map<string, number>): Promise<{ pages: Sized[][]; held: Sized[]; unsure: number[] }> {
+                     notOn?: Map<string, number>,
+                     /** the stories the editor chose for the front page: on it, on no other (8 Dec) */
+                     toFront?: Set<string>): Promise<{ pages: Sized[][]; held: Sized[]; unsure: number[] }> {
+  const pinned = (s: Sized) => !!toFront?.has(s.story.id);
+  const allowed = (s: Sized, i: number) => notOn?.get(s.story.id) !== i && (!pinned(s) || i === 0);
   // (a little chance among stories of about the same weight: a repair is another arrangement)
   const lead = sized[0];
   let left = sized.slice(1).map((s, i) => ({ s, at: i + rng() * 3 })).sort((a, b) => a.at - b.at).map((x) => x.s).sort((a, b) => Number(sent(b)) - Number(sent(a)));
@@ -950,7 +969,9 @@ async function share(sized: Sized[], rooms: number[], open: number[], perPage: (
   const order = [...open.filter((i) => i === 0), ...open.filter((i) => i > 0).sort((a, b) => perPage(b).length - perPage(a).length || rooms[a] - rooms[b])];
   for (const [j, i] of order.entries()) {
     const mean = left.slice(0, 12).reduce((a, s) => a + s.mid, 0) / Math.max(1, Math.min(12, left.length));
-    const most = i === 0 ? FRONT_MOST : insideMost, least = Math.min(most, Math.max(i === 0 ? 3 : 2, perPage(i).length));
+    // (the front page: its lead and the editor's choices first, the most important of the rest after them)
+    const pins = i === 0 ? left.filter((s) => pinned(s) && s !== lead) : [];
+    const most = i === 0 ? FRONT_MOST : insideMost, least = Math.min(most, Math.max(i === 0 ? 3 : 2, perPage(i).length, 1 + pins.length));
     const want = Math.min(most, Math.max(least, Math.round(rooms[i] / Math.max(1, mean))));
     const counts = [0, -1, 1, -2, 2, 3].map((d) => want + d).filter((k, x, all) => k >= least && k <= most && all.indexOf(k) === x);
     // the editor's own news (and a customer's articles) shared out over the pages: this page takes
@@ -960,7 +981,7 @@ async function share(sized: Sized[], rooms: number[], open: number[], perPage: (
     // 8 copies). 7 Nov's copies: ten articles and five Telegram items first on one page, and no choice worked
     // (a copy's: those whose turn this page is first -- 15 Nov, the same articles on the same pages in most of 8 copies)
     const turn = (s: Sized) => Number(mustPage?.get(s.story.id) === i);
-    const here = (s: Sized) => notOn?.get(s.story.id) !== i;
+    const here = (s: Sized) => allowed(s, i) && !pins.includes(s);
     const must = left.filter((s) => sent(s) && s !== lead && here(s)).sort((a, b) => turn(b) - turn(a));
     const fair = Math.ceil(must.length / (order.length - j));
     const mine = must.filter((s) => turn(s)).length;
@@ -970,12 +991,12 @@ async function share(sized: Sized[], rooms: number[], open: number[], perPage: (
       const now = must.slice(0, q);
       // (a customer's article not ticked comes forward on its turn's page and waits on the others)
       const lean = (s: Sized) => (mustPage?.has(s.story.id) ? (mustPage.get(s.story.id) === i ? 1 : -1) : 0);
-      const line = [...(left[0] === lead ? [lead] : []), ...now, ...left.filter((s) => s !== lead && !now.includes(s) && !sent(s) && here(s)).sort((a, b) => lean(b) - lean(a)),
+      const line = [...(left[0] === lead ? [lead] : []), ...pins, ...now, ...left.filter((s) => s !== lead && !now.includes(s) && !sent(s) && here(s)).sort((a, b) => lean(b) - lean(a)),
                     ...left.filter((s) => s !== lead && !now.includes(s) && sent(s) && here(s))];
       for (const k of counts) {
         // the most important k; then, a story at a time from the end, the next ones in their place
         for (let skip = 0; skip <= 5 && !chosen; skip++) {
-          const head = line.slice(0, Math.max(1, k - 1 - (columnOn(i) ? 1 : 0) - Math.min(skip, 2)));
+          const head = line.slice(0, Math.max(1 + pins.length, k - 1 - (columnOn(i) ? 1 : 0) - Math.min(skip, 2)));
           // (the editor's own news is never passed over for another: it all prints)
           if (line.slice(head.length, head.length + skip).some(sent)) continue;
           const list = [...head, ...line.slice(head.length + skip, k + skip - (columnOn(i) ? 1 : 0)), ...(columnOn(i) ? [column!] : [])];
@@ -999,9 +1020,9 @@ async function share(sized: Sized[], rooms: number[], open: number[], perPage: (
   for (const i of unsure) {
     let used = 0;
     if (columnOn(i)) { pages[i].push(column!); used += column!.mid; column = undefined; }
-    const here = (s: Sized) => notOn?.get(s.story.id) !== i;
+    const here = (s: Sized) => allowed(s, i);
     while (used < rooms[i] && pages[i].length < (i === 0 ? FRONT_MOST : insideMost)) {
-      const k = left.findIndex(here);
+      const k = i === 0 && left.some(pinned) ? left.findIndex(pinned) : left.findIndex(here);
       if (k < 0) break;
       const s = left.splice(k, 1)[0];
       pages[i].push(s); used += s.mid;
@@ -1011,7 +1032,7 @@ async function share(sized: Sized[], rooms: number[], open: number[], perPage: (
     if (flex) {
       left = left.filter((s) => s !== flex);
       if (pages[i].length >= (i === 0 ? FRONT_MOST : insideMost)) {
-        const out = pages[i].filter((s) => s !== lead).sort((a, b) => a.mid - b.mid)[0];
+        const out = pages[i].filter((s) => s !== lead && !pinned(s)).sort((a, b) => a.mid - b.mid)[0];
         if (out) { pages[i] = pages[i].filter((s) => s !== out); left.unshift(out); }
       }
       pages[i].push(flex);
@@ -1021,9 +1042,9 @@ async function share(sized: Sized[], rooms: number[], open: number[], perPage: (
   // page (2 Nov's copies 14 and 29 each left one of his out for the day's lead and the rest)
   for (const s of left.filter(sent)) {
     // (grim news of his own on the birthday card's page only when no other page takes it)
-    for (const i of [...order].sort((a, b) => Number(notOn?.get(s.story.id) === a) - Number(notOn?.get(s.story.id) === b))) {
+    for (const i of [...order].filter((k) => !pinned(s) || k === 0).sort((a, b) => Number(notOn?.get(s.story.id) === a) - Number(notOn?.get(s.story.id) === b))) {
       const p = pages[i];
-      const lesser = p.filter((x) => !sent(x) && x !== lead && !x.story.editorsColumn).reverse();
+      const lesser = p.filter((x) => !sent(x) && x !== lead && !pinned(x) && !x.story.editorsColumn).reverse();
       const tries = [...(p.length < (i === 0 ? FRONT_MOST : insideMost) ? [[...p, s]] : []), ...lesser.map((x) => p.map((y) => (y === x ? s : y)))];
       let to: Sized[] | undefined;
       for (const list of tries) if (await fits(i, list)) { to = list; break; }
