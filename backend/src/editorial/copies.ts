@@ -166,8 +166,8 @@ function articleStory(a: Article, i: number, n: number, date: string, store?: St
   const cut = store && !a.exact ? cutsOf(store, date, text) : { cuts: [], whole: true };
   const body = text.split(/\n+/).map((p) => p.trim()).filter(Boolean).join("\n\n");
   const from = photo ? a.photos.indexOf(photo) : 0;
-  // (exactly as given: all of them, four at most -- two above two)
-  const photos = Array.from({ length: a.exact ? Math.min(4, a.photos.length) : photoCount(a.photos.length, n) }, (_, k) => a.photos[(from + k) % a.photos.length]);
+  // (exactly as given: all of them -- the layout prints as many as go together, four at most, two above two)
+  const photos = Array.from({ length: a.exact ? a.photos.length : photoCount(a.photos.length, n) }, (_, k) => a.photos[(from + k) % a.photos.length]);
   return { id: `z-fixed-${i + 1}`, releaseId: null, date, kicker: "", headline: title.trim(), deck: deck.trim(), bodies: { long: body, medium: body, short: body },
            // (one not ticked: before the day's news, but giving way when the pages run out)
            priority: a.must ? 2 : 1, page: null, photo, photos, caption: "", source: a.must ? "fixed:copy" : "given:copy", model: "as-is", needsReview: false,
