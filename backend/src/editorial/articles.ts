@@ -13,11 +13,6 @@ import { MEDIA_DIR } from "../config.ts";
 import { sisterDir } from "../sister.ts";
 import type { Story } from "../store.ts";
 import type { Article } from "./copies.ts";
-import { profile } from "../profile.ts";
-const MIN_WORDS = profile.editorial.minWords;
-
-/** The most words in an article's title: a headline, not a paragraph (the editor, 9 Dec). */
-export const TITLE_MOST = 25;
 
 const fileOf = (date: string, sister?: string) =>
   sister ? path.join(sisterDir(sister), "articles", `${date}.json`) : path.join(MEDIA_DIR, date, "articles.json");
@@ -62,13 +57,6 @@ export async function takeArticles(date: string, given: GivenArticle[], prefix: 
     // a press note): it can't print, and only he knows what it said -- he's asked to type it again
     const broken = [...titles, ...(a.decks ?? []), ...bodies].map(brokenWord).find(Boolean);
     if (broken) return `લેખ ${k + 1}: "${broken}" શબ્દના અક્ષર તૂટેલા છે (કોઈ અક્ષર ખૂટે છે). કૃપા કરીને આ શબ્દ ફરીથી લખો.`;
-    // a title longer than a headline, or a text too short for a story (the editor, 9 Dec: a 38-word title over
-    // 65 words of text printed as a tower of headline): he's asked for a shorter title or a longer text
-    const words = (x: string) => x.split(/\s+/).filter(Boolean).length;
-    const long = titles.findIndex((t) => words(t) > TITLE_MOST);
-    if (long >= 0) return `લેખ ${k + 1}: શીર્ષક ${long + 1} બહુ લાંબું છે (${words(titles[long])} શબ્દ). ${TITLE_MOST} શબ્દ સુધીનું ટૂંકું શીર્ષક લખો; બાકીની વાત લખાણમાં કે પેટા-શીર્ષકમાં મૂકો.`;
-    const short = bodies.findIndex((b) => words(b) < MIN_WORDS);
-    if (short >= 0) return `લેખ ${k + 1}: લખાણ ${short + 1} બહુ ટૂંકું છે (${words(bodies[short])} શબ્દ). છાપામાં ઓછામાં ઓછા ${MIN_WORDS} શબ્દનો લેખ છપાય છે.`;
     const dir = path.join(MEDIA_DIR, date);
     await mkdir(dir, { recursive: true });
     const photos: string[] = [];
