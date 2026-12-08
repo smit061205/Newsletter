@@ -122,6 +122,10 @@ function balance(tops: number[], n: number, pitch: number, holes?: number[]): { 
   return { bottom, caps };
 }
 
+/** The most of a customer's photo cut away to share a row's height with another of another width or shape
+ * (0.25 on 3 Nov; 0.35 on 9 Dec: two like photos across 5 columns, 3 and 2 wide, were refused and one printed large). */
+const THEIR_CROP = 0.35;
+
 const imageSizes = new Map<string, { width: number; height: number } | null>();
 
 /** How tall the ribbon with the editor's column's title is (px). */
@@ -168,13 +172,31 @@ async function photoRows(story: Story, cols: number, y: number, m: Measurer, geo
   const out: { elements: Element[]; bottom: number }[] = [];
   // (the editor's own article with four photos: two above two, 29 Nov -- four in a row would take the full width)
   const photos = story.photos ?? [];
+  // (a customer's photos: the ones whose shapes go together, not just the first -- 9 Dec, the editor's
+  // 5 photos, a tall one first, printed one large photo in 4 of 5 copies: every row held the tall one)
+  const ratios = new Map<string, number>();
+  for (const u of photos) { const sz = await sizeOf(u, m); if (sz) ratios.set(u, sz.width / sz.height); }
+  const set = (n: number): string[] => {
+    if (!theirs) return photos.slice(0, n);
+    // the n wide enough to go side by side whose shapes differ least, in the order given
+    const wide = photos.filter((u) => (ratios.get(u) ?? 0) >= 0.75).sort((a, b) => ratios.get(a)! - ratios.get(b)!);
+    if (wide.length < n) return photos.slice(0, n);
+    let best = 0;
+    for (let i = 1; i + n <= wide.length; i++) {
+      if (wide[i + n - 1] && ratios.get(wide[i + n - 1])! / ratios.get(wide[i])! < ratios.get(wide[best + n - 1])! / ratios.get(wide[best])!) best = i;
+    }
+    const got = wide.slice(best, best + n);
+    return n === 4 ? got : photos.filter((u) => got.includes(u));
+  };
   if (theirs && photos.length >= 4) {
-    const top = await photoRow(story, photos.slice(0, 2), cols, y, m, theirs, 0, geo);
-    const below = top && await photoRow(story, photos.slice(2, 4), cols, top.bottom - GAP.afterCaption, m, theirs, 2, geo);
+    // (two above two: like shapes paired, each row its own height)
+    const four = set(4);
+    const top = await photoRow(story, four.slice(0, 2), cols, y, m, theirs, 0, geo);
+    const below = top && await photoRow(story, four.slice(2, 4), cols, top.bottom - GAP.afterCaption, m, theirs, 2, geo);
     if (top && below) out.push({ elements: [...top.elements, ...below.elements], bottom: below.bottom });
   }
-  for (let n = Math.min(theirs ? 3 : 2, Math.floor(cols / PHOTO.minCols)); n >= 2; n--) {
-    const row = await photoRow(story, (story.photos ?? []).slice(0, n), cols, y, m, theirs, 0, geo);
+  for (let n = Math.min(theirs ? 3 : 2, Math.floor(cols / PHOTO.minCols), photos.length); n >= 2; n--) {
+    const row = await photoRow(story, set(n), cols, y, m, theirs, 0, geo);
     if (row) out.push(row);
   }
   return out;
@@ -196,7 +218,7 @@ async function photoRow(story: Story, urls: string[], cols: number, y: number, m
   const naturals = parts.map((p, i) => span(p.k) * sizes[i]!.height / sizes[i]!.width);
   const h = Math.min(...naturals);
   // (a customer's photos, of all shapes, may lose a little more to share one height: 3 Nov)
-  if (naturals.some((n) => h < n * (1 - (theirs ? 0.25 : PHOTO.maxCrop))) || h < PHOTO.minHeight) return null;
+  if (naturals.some((n) => h < n * (1 - (theirs ? THEIR_CROP : PHOTO.maxCrop))) || h < PHOTO.minHeight) return null;
   if (parts.some((p, i) => sizes[i]!.width / (span(p.k) / 300) < (theirs && neverSharp(sizes[i]!.width) ? PHOTO.minPpi * 0.6 : PHOTO.minPpi))) return null;
   return {
     elements: parts.map((p, i) => ({ id: `${story.id}-photo${first + i}`, kind: "image" as const, articleId: story.id,

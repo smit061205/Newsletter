@@ -220,7 +220,7 @@ export class Blocks {
     // (a customer's article: its photos at a size its text carries, where any setting at this width has them so)
     if ((wordForWord(story) || alwaysPrinted(story)) && out.some((o) => !o.big && !o.module.photoDropped)) out.splice(0, out.length, ...out.filter((o) => !o.big));
     // (one printed exactly as given: every photo it was given, where any setting at this width shows them all, 9 Dec)
-    const all = (o: Option) => o.module.elements.filter((e) => e.kind === "image").length >= (story.photos?.length || (story.photo ? 1 : 0));
+    const all = (o: Option) => o.module.elements.filter((e) => e.kind === "image").length >= Math.min(4, story.photos?.length || (story.photo ? 1 : 0));
     if (story.exact && out.some(all)) out.splice(0, out.length, ...out.filter(all));
     const shown = out.filter((o) => !o.module.photoDropped);
     // (a customer's article given its copy's few photos prints them side by side where the width takes them, 3 Nov)
