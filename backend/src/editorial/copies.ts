@@ -100,7 +100,9 @@ export interface Batch {
  * photos). The copies go through them in turn (articleFor). */
 /** `must`: printed in every copy whatever room it takes (ticked "always print"); else while there's room (7 Nov).
  * Either one's body may print shortened to fit (editorial/shorten.ts), its titles and photos never changed. */
-export interface Article { titles: string[]; decks: string[]; bodies: string[]; photos: string[]; must?: boolean }
+export interface Article { titles: string[]; decks: string[]; bodies: string[]; photos: string[]; must?: boolean;
+  /** on every copy's front page (8 Dec) */
+  front?: boolean }
 
 /** The n-th (from 1) of every mix of one from each list, in turn: each list
  * steps on with every copy; a mix already used gives way to the next unused
@@ -150,6 +152,7 @@ function articleStory(a: Article, i: number, n: number, date: string, store?: St
   return { id: `z-fixed-${i + 1}`, releaseId: null, date, kicker: "", headline: title.trim(), deck: deck.trim(), bodies: { long: body, medium: body, short: body },
            // (one not ticked: before the day's news, but giving way when the pages run out)
            priority: a.must ? 2 : 1, page: null, photo, photos, caption: "", source: a.must ? "fixed:copy" : "given:copy", model: "as-is", needsReview: false,
+           ...(a.front ? { front: true } : {}),
            ...(cut.cuts.length ? { cuts: { bodies: cut.cuts.map((c) => c.split(/\n+/).map((p) => p.trim()).filter(Boolean).join("\n\n")), whole: cut.whole } } : {}) };
 }
 /** The day's stories that are the same news as one of the customer's articles (2 Nov): each copy
@@ -211,7 +214,7 @@ export const editionFile = (date: string, id: string) => path.join(editionsDir(d
  * came back in every arrangement on 23 Oct: retrying them only tripled the time; a lead without its photo gets another go,
  * and so does a copy missing a news the editor sent, 3 Nov; and one with a lesser headline bigger than a more
  * important one's, 17 Nov: 1 copy in 8 or so, another arrangement mends it.) */
-const LAYOUT_GATES = ["1", "2", "W", "S13", "S14", "S16", "3 headline sizes"];
+const LAYOUT_GATES = ["1", "2", "W", "S13", "S14", "S16", "S17", "3 headline sizes"];
 /** Articles fetched for the copies' editor's columns beyond one a copy: for one whose headline no two columns take. */
 const COLUMN_SPARES = 3;
 /** Tries per copy when a layout check fails (a copy placed like another is always tried again). */
@@ -878,7 +881,7 @@ export async function makeCopies(store: Store, date: string, opts: { count: numb
       if (mlas.length) Object.assign(base, { birthday: mlas });
     }
     for (const [i, a] of (opts.articles ?? []).entries()) {
-      say(`article ${i + 1}${a.must ? ", always printed" : ", printed while there's room"}: ${a.titles.length} title(s), ${a.decks.length} sub-heading(s), ${a.bodies.length} text(s), ${a.photos.length} photo(s)${a.photos.length > 1 ? `, 1 to ${Math.min(3, a.photos.length)} to a copy` : ""}, in turn`);
+      say(`article ${i + 1}${a.front ? ", on the front page" : a.must ? ", always printed" : ", printed while there's room"}: ${a.titles.length} title(s), ${a.decks.length} sub-heading(s), ${a.bodies.length} text(s), ${a.photos.length} photo(s)${a.photos.length > 1 ? `, 1 to ${Math.min(3, a.photos.length)} to a copy` : ""}, in turn`);
     }
     // each copy's editor's column its own, none another copy has (15 Nov; 28 Nov: "it shouldn't get repeated
     // for any copies upto any amount of copies"): first the paper's website's articles the day's paper doesn't

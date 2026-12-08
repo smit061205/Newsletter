@@ -85,6 +85,7 @@ export default function Stories() {
                       {(x.mergedFrom?.length ?? 0) > 1 && <Badge tone="accent">{t("badge.roundup", { n: num(lang, x.mergedFrom!.length) })}</Badge>}
                       {x.id.startsWith("f-") && <Badge>{t("badge.feature")}</Badge>}
                       {x.factCheck && <Badge tone="warn">{t("badge.numbers")}</Badge>}
+                      {x.front && !x.dropped && <Badge tone="accent">{t("badge.front")}</Badge>}
                       {x.edited && <Badge>{t("badge.edited")}</Badge>}
                     </span>
                   </button>

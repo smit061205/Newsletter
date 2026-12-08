@@ -11,9 +11,9 @@ import { num } from "./format";
 import { Badge, Button, Icon, Note, SidePanel, useApp } from "./kit";
 import type { StringKey } from "./strings";
 
-type Draft = { kicker: string; headline: string; deck: string; body: string; caption: string; priority: number; photo: string | null; fullWidth: boolean };
+type Draft = { kicker: string; headline: string; deck: string; body: string; caption: string; priority: number; photo: string | null; fullWidth: boolean; front: boolean };
 const draftOf = (x: StoryRow): Draft => ({ kicker: x.kicker, headline: x.headline, deck: x.deck, body: x.bodies.long, caption: x.caption,
-                                          priority: x.priority, photo: x.photo, fullWidth: !!x.fullWidth });
+                                          priority: x.priority, photo: x.photo, fullWidth: !!x.fullWidth, front: !!x.front });
 const RANKS: StringKey[] = ["edit.rank1", "edit.rank2", "edit.rank3", "edit.rank4", "edit.rank5"];
 
 /** Send one change to a story (the pages are laid out again). */
@@ -97,7 +97,12 @@ export function StoryPanel({ story, onClose, onChanged }: { story: StoryRow; onC
       <div className={s.field}><span className={s.label}>{t("edit.importance")}</span>
         <div className={s.segmented} role="group" aria-label={t("edit.importance")}>
           {RANKS.map((k, i) => <button key={k} aria-pressed={draft.priority === i + 1} onClick={() => set("priority", i + 1)}>{t(k)}</button>)}
-        </div></div>
+        </div>
+        {draft.priority === 1 && <span className={s.hint}>{t("edit.leadHint")}</span>}</div>
+
+      {/* (the editor's choice of the front page's stories, the paper's and every copy's: 8 Dec) */}
+      <label className={s.switch}><input type="checkbox" checked={draft.front} onChange={(e) => set("front", e.target.checked)} />
+        <span>{t("edit.front")}</span></label>
 
       {photos.length > 0 && (
         <div className={s.field}><span className={s.label}>{t("edit.photo")}</span>
