@@ -113,6 +113,20 @@ export interface Story {
   /** the paper's colour (layout/looks.ts, the colourBoxes switch, on by default): a lesser story's soft background
    * or coloured border, and its sub-heading on a coloured ground, under the headline or moved into the text */
   look?: Look;
+  /** a customer's article in a copy: where its photos and sub-heading go, each copy its own (editorial/copies.ts, 9 Dec) */
+  arrange?: Arrange;
+  /** a customer's article: the page (from 1) the editor chose for it, in every copy (9 Dec; page 1 is `front`) */
+  onPage?: number;
+  /** a customer's article printed exactly as given: its whole text and all its photos (9 Dec) */
+  exact?: boolean;
+}
+
+/** Where a customer's article's photos go (beside the text on the left or right, across it above
+ * its headline or under it) and its sub-heading (under the headline, on a coloured band, in a box at
+ * the top or in the middle of the text): each copy its own (the editor, 9 Dec). */
+export interface Arrange {
+  photo?: "right" | "left" | "above" | "below";
+  deck?: "under" | "band" | "top" | "middle";
 }
 
 /** A story's look (layout/looks.ts): colours as #rrggbb. */

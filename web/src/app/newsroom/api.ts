@@ -95,7 +95,9 @@ export interface Birthday { date: string; age: number; mla: Mla; mail: MlaMail; 
 /** The paper's own mail, the birthday mails sent from it: its address, and whether its app password is set. */
 export interface MailAccount { from: string | null; password: boolean }
 export interface MlaBook { at: string | null; paperDate: string; mlas: Mla[]; upcoming: Birthday[]; account: MailAccount }
-export interface CopyArticle { titles: string[]; decks: string[]; bodies: string[]; photos: string[]; must?: boolean; front?: boolean }
+export interface CopyArticle { titles: string[]; decks: string[]; bodies: string[]; photos: string[]; must?: boolean; front?: boolean;
+  /** the page it prints on in every copy (9 Dec), and printed exactly as given */
+  page?: number; exact?: boolean }
 
 /** A batch's share done (0-1), and minutes left from how fast it has gone so far (or `guess` before it knows). */
 export function batchProgress(run: CopiesRun, guess: number): { share: number; minutes: number } {

@@ -56,14 +56,16 @@ const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.l
 
 /** The articles' bodies shortened for `date`, kept for the copies. */
 export async function shortenArticles(store: Store, date: string, articles: Article[], say: (s: string) => void): Promise<{ cost: number }> {
-  const loose = articles.filter((a) => a.bodies.some((b) => b.trim()));
+  // (one printed exactly as given is never shortened: its words take their room first, 9 Dec)
+  const loose = articles.filter((a) => !a.exact && a.bodies.some((b) => b.trim()));
+  const exact = articles.filter((a) => a.exact).reduce((t, a) => t + Math.max(0, ...a.bodies.filter((b) => b.trim()).map(wordCount)), 0);
   if (!loose.length) return { cost: 0 };
   const room = roomInWords(store, date);
   if (!room) { say("the articles print whole: the day's paper's room isn't known"); return { cost: 0 }; }
   const words = (a: Article) => mean(a.bodies.filter((b) => b.trim()).map(wordCount));
   const telegram = store.stories(date).filter((s) => s.source.startsWith("telegram:")).reduce((t, s) => t + wordCount(s.bodies.long), 0);
   const theirs = loose.reduce((t, a) => t + words(a), 0);
-  const left = room * (1 - NEWS_SHARE) - telegram;
+  const left = room * (1 - NEWS_SHARE) - telegram - exact;
   const scale = Math.max(LEAST, Math.min(1, left / theirs));
   say(`the copy holds about ${Math.round(room)} words, the editor's news ${telegram} of them: the ${loose.length} article(s), ` +
       `${Math.round(theirs)} words, written to about ${Math.round(scale * 100)}% of their length, in a few lengths (their titles and photos as given)`);

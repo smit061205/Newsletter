@@ -187,6 +187,8 @@ export class Blocks {
             // (a customer's article prints the photos its copy was given: a width that shows fewer costs as
             // much as a photo left out -- at 0.5 the planner set it narrow beside one photo in 5 of 8 copies, 14 Nov)
             + (wordForWord(story) ? 1.5 * Math.max(0, (story.photos?.length ?? 0) - mod.elements.filter((e) => e.kind === "image").length) : 0)
+            // (a customer's article's photos where its copy puts them, 9 Dec: beside the text, or across it)
+            + (wordForWord(story) && story.arrange?.photo ? (placedAs(mod) === (story.arrange.photo === "left" || story.arrange.photo === "right" ? "side" : "across") ? 0 : 1) : 0)
             // (columns ending a line apart: a width where it can end level wins)
             + (LEVEL && mod.short ? 2 : 0)
             // (a customer's or the editor's own title, word for word, where it fills its lines: its last line
@@ -217,6 +219,9 @@ export class Blocks {
     if (LEVEL && out.some((o) => !o.module.short)) out.splice(0, out.length, ...out.filter((o) => !o.module.short));
     // (a customer's article: its photos at a size its text carries, where any setting at this width has them so)
     if ((wordForWord(story) || alwaysPrinted(story)) && out.some((o) => !o.big && !o.module.photoDropped)) out.splice(0, out.length, ...out.filter((o) => !o.big));
+    // (one printed exactly as given: every photo it was given, where any setting at this width shows them all, 9 Dec)
+    const all = (o: Option) => o.module.elements.filter((e) => e.kind === "image").length >= (story.photos?.length || (story.photo ? 1 : 0));
+    if (story.exact && out.some(all)) out.splice(0, out.length, ...out.filter(all));
     const shown = out.filter((o) => !o.module.photoDropped);
     // (a customer's article given its copy's few photos prints them side by side where the width takes them, 3 Nov)
     const row = wordForWord(story) ? shown.filter((o) => o.module.photoMode === 2) : [];
@@ -233,6 +238,13 @@ export class Blocks {
     return out;
   }
 }
+
+/** How a story's photos are set: beside its text, across it, or none. */
+const placedAs = (mod: Module): "side" | "across" | "none" => {
+  const imgs = mod.elements.filter((e) => e.kind === "image");
+  if (!imgs.length) return "none";
+  return mod.photoMode === 2 || imgs.length > 1 || imgs[0].width >= mod.width - (mod.box ? 30 : 2) ? "across" : "side";
+};
 
 /** A module's body set at a looser pitch, rebuilt (the same text and photo). */
 export async function atPitch(mod: Module, pitch: number, m: Measurer): Promise<Module> {
