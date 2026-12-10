@@ -39,7 +39,7 @@ import { wordCount } from "./editorial/quality.ts";
 import { paperArticleStories } from "./editorial/articles.ts";
 import { alwaysPrinted, isAavtikal, newsDay, sectionsDay, storyIdOf, wordForWord, type Progress, type Store, type Story } from "./store.ts";
 import { government, negative } from "./editorial/grim.ts";
-import { aboutText, companies, companyIn } from "./editorial/companies.ts";
+import { aboutText, companies, companyIn, companyLimits } from "./editorial/companies.ts";
 
 type Opts = { log: (s: string) => void; issueNumber?: number; pages?: number; noReview?: boolean;
   /** the page review left to run after the paper is saved (reviewLater): the paper is ready a minute sooner */
@@ -111,8 +111,6 @@ async function sharpPhotos(pool: Story[]): Promise<Set<string>> {
 }
 /** Letters a story may lose to the fonts (a stray sign) before it's left out (a word in another script). */
 const LOST_MOST = 3;
-/** A followed company's stories the day's pages keep in at most (11 Dec); the rest go to the business page. */
-const KEEP_COMPANIES = 3;
 /** Stories weighed for each page at most, the likeliest first (a page prints 5 to 10). */
 const POOL_PER_PAGE = 15;
 /** Most important first; of equal rank, one with a photo first (28 Oct: the
@@ -480,7 +478,7 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       const ofCompany = pool.filter((s, i) => i > 0 && !s.editorsColumn && !rankedByEditor.has(s.id) && !wordForWord(s) && !alwaysPrinted(s))
         .map((s) => ({ s, c: companyIn(aboutText(s), followed) })).filter((x) => !!x.c)
         .sort((a, b) => Number(b.c!.level === "high") - Number(a.c!.level === "high") || a.s.priority - b.s.priority)
-        .slice(0, KEEP_COMPANIES).map((x) => x.s.id);
+        .slice(0, companyLimits(store).kept).map((x) => x.s.id);
       if (ofCompany.length) {
         pool = pool.map((s) => (ofCompany.includes(s.id) ? { ...s, keep: true } : s));
         log(`  the followed companies' news kept in: ${ofCompany.join(", ")}`);

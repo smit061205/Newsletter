@@ -18,8 +18,6 @@ import type { EnginePage } from "./layout/engine.ts";
 import { sectionsDay, type Job, type JobStep, type Progress, type StepName, type Store } from "./store.ts";
 
 /** The most stories of the followed companies' news written in a day (editorial/companies.ts). */
-/** The followed companies' stories written a day at most (11 Dec: "cover all the companies"; a safety limit, not a target). */
-const COMPANY_STORIES = 25;
 export const STEPS: StepName[] = ["fetch", "rewrite", "topup", "fill", "build", "sections"];
 
 /** The day's paper as last laid out here: the 8-page paper's first pages (step "sections"). */
@@ -309,6 +307,9 @@ async function step(store: Store, date: string, name: StepName, say: (s: string)
       // priority"): from the outlets' feeds and the companies' own pages, up to a few stories a day, written once
       if (profile.news && profile.language.lang === "gu") {
         const done = store.setting<number>(`companyNews|${date}`, 0);
+        // (as many as the editor set on the Companies screen: editorial/companies.ts companyLimits)
+        const { companyLimits } = await import("./editorial/companies.ts");
+        const COMPANY_STORIES = companyLimits(store).perDay;
         if (done < COMPANY_STORIES) try {
           if (newsRead?.date === date) await newsRead.run;
           newsRead = null;

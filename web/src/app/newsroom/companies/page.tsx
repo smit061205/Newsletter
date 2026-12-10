@@ -10,7 +10,8 @@ import { num } from "../ui/format";
 import { Button, Icon, Note, useApp } from "../ui/kit";
 
 interface Company { id: string; gu: string; name: string; also?: string[]; level: "high" | "normal"; site?: string; /** the other names as typed */ alsoText?: string }
-interface Book { companies: Company[]; own: boolean }
+interface Limits { perDay: number; kept: number }
+interface Book { companies: Company[]; own: boolean; limits?: Limits }
 const withText = (l: Company[]) => l.map((c) => ({ ...c, alsoText: (c.also ?? []).join(", ") }));
 
 export default function Companies() {
@@ -20,8 +21,20 @@ export default function Companies() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
+  // how much of their news (11 Dec: "give me power for setting custom news number limit"), saved apart from the list
+  const [limits, setLimits] = useState<{ perDay: string; kept: string } | null>(null);
+  const [limitsChanged, setLimitsChanged] = useState(false);
+  const showLimits = (l: Limits) => { setLimits({ perDay: String(l.perDay), kept: String(l.kept) }); setLimitsChanged(false); };
 
-  useEffect(() => { call<Book>("/api/companies").then((b) => setList(withText(b.companies))).catch((e) => setError(e.message)); }, []);
+  useEffect(() => { call<Book>("/api/companies").then((b) => { setList(withText(b.companies)); if (b.limits) showLimits(b.limits); }).catch((e) => setError(e.message)); }, []);
+  const setLimit = (k: "perDay" | "kept", v: string) => { setLimits((l) => ({ ...l!, [k]: v.replace(/[^0-9૦-૯]/g, "").replace(/[૦-૯]/g, (d) => String(d.charCodeAt(0) - 0x0ae6)) })); setLimitsChanged(true); };
+  const saveLimits = async () => {
+    setError("");
+    try {
+      const b = await call<{ limits: Limits }>("/api/companies/limits", { json: { perDay: Number(limits!.perDay || 0), kept: Number(limits!.kept || 0) } });
+      showLimits(b.limits); toast(t("co.limitsSaved"));
+    } catch (e) { setError((e as Error).message); }
+  };
   const set = (id: string, change: Partial<Company>) => { setList((l) => l!.map((c) => (c.id === id ? { ...c, ...change } : c))); setChanged(true); };
   const remove = (id: string) => { setList((l) => l!.filter((c) => c.id !== id)); setChanged(true); };
   const add = () => { setList((l) => [{ id: `c-${Date.now().toString(36)}`, gu: "", name: "", level: "high" }, ...l!]); setQuery(""); setChanged(true); };
@@ -49,6 +62,19 @@ export default function Companies() {
       <TopBar title={t("co.title")} />
       <p className={s.muted} style={{ margin: 0 }}>{t("co.intro")}</p>
       {error && <Note tone="bad">{error}</Note>}
+      {limits && (
+        <div className={s.card} style={{ display: "grid", gap: 10 }}>
+          <strong>{t("co.limits")}</strong>
+          <div className={s.row} style={{ flexWrap: "wrap", gap: 16, alignItems: "flex-end" }}>
+            <label className={s.field} style={{ maxWidth: 260 }}><span className={s.label}>{t("co.perDay")}</span>
+              <input className={s.input} inputMode="numeric" value={limits.perDay} onChange={(e) => setLimit("perDay", e.target.value)} /></label>
+            <label className={s.field} style={{ maxWidth: 260 }}><span className={s.label}>{t("co.kept")}</span>
+              <input className={s.input} inputMode="numeric" value={limits.kept} onChange={(e) => setLimit("kept", e.target.value)} /></label>
+            <Button kind="primary" icon={Icon.check()} onClick={saveLimits} disabled={!limitsChanged}>{t("co.save")}</Button>
+          </div>
+          <p className={s.faint} style={{ margin: 0 }}>{t("co.limitsNote")}</p>
+        </div>
+      )}
       <div className={s.card}>
         <div className={s.row} style={{ flexWrap: "wrap", gap: 8 }}>
           <Button kind="primary" icon={Icon.check()} onClick={save} disabled={!changed || saving}>{t("co.save")}</Button>
