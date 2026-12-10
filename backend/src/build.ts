@@ -366,8 +366,9 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
   try {
     for (let i = 0; i < total; i++) chrome.push(await chromeFor(i + 1, total, date, issueNumber, m, { printed: titleDateOf(store, date), blank: !!opts.copy || !!opts.sections?.blank, ...(titleOf(i + 1) ? { title: titleOf(i + 1) } : {}) }));
     // the MLAs' birthday card (editorial/birthdays.ts, 7 Dec): on page 3 of the day's paper, laid out as a box the
-    // stories go round, as an ad is; a copy's only when its batch asked for it (the 8-page paper keeps page 3's)
-    if (!opts.sections && (!opts.copy || opts.copy.birthday?.length)) {
+    // stories go round, as an ad is; a copy's only when its batch asked for it (the 8-page paper keeps page 3's);
+    // the day's paper only while the Birthdays screen's switch is on (`birthdayCard`, 10 Dec)
+    if (!opts.sections && (opts.copy ? !!opts.copy.birthday?.length : store.setting("birthdayCard", true))) {
       const card = await birthdayCard(store, titleDateOf(store, date), Math.min(3, total), m, log, opts.copy?.birthday)
         .catch((e: unknown) => { log(`  birthday card left out: ${e instanceof Error ? e.message : e}`); return null; });
       if (card) ads = [...ads, card];

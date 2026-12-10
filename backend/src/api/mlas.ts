@@ -6,12 +6,14 @@ import { birthdayMail, birthdaysOn, clearPhoto, findPhoto, importMlas, mlaList, 
 import { isAddress, mailAccount, sendMail } from "../mail.ts";
 import { indiaNow, readJson, send, type Ctx } from "./http.ts";
 import { setEnv } from "./settings.ts";
+import { currentJob } from "../pipeline.ts";
+import { copiesNow } from "./runs.ts";
 
 /** The birthday mails sent: "id|birthday" -> when (an MLA's mail for one birthday, sent once unless asked again). */
 const MAILED = "mlaMailed";
 
 export async function mlaRoutes(c: Ctx) {
-  const { store, req, res, url, parts, log } = c;
+  const { store, req, res, url, parts, log, startJob, later } = c;
   if (parts[0] !== "api" || parts[1] !== "mlas") return false;
   const today = indiaNow().day;
   // the list, and the birthdays of the next two weeks from tonight's paper's date, each with its mail
@@ -20,7 +22,16 @@ export async function mlaRoutes(c: Ctx) {
     const at = store.setting<{ at: string } | null>("mlas", null)?.at ?? null;
     const mailed = store.setting<Record<string, string>>(MAILED, {});
     const coming = upcoming(store, paperDate, 15).map((b) => ({ ...b, mail: birthdayMail(b.mla), sent: mailed[`${b.mla.id}|${b.date}`] ?? null }));
-    return send(res, 200, { at, paperDate, mlas: mlaList(store), upcoming: coming, account: mailAccount(store) });
+    return send(res, 200, { at, paperDate, mlas: mlaList(store), upcoming: coming, account: mailAccount(store), print: store.setting("birthdayCard", true) });
+  }
+  // the card in the day's paper, on or off (10 Dec); tonight's paper, if made, is laid out again with or without it
+  if (req.method === "POST" && parts[2] === "print") {
+    const body = (await readJson(req)) as { on?: boolean };
+    store.putSetting("birthdayCard", !!body.on);
+    log(`  birthday card in the paper: ${body.on ? "on" : "off"}`);
+    if (!store.latestIssue(today)) return send(res, 200, { print: !!body.on });
+    if (currentJob() || copiesNow?.()) { later(today); return send(res, 202, { print: !!body.on, rebuilding: "after the run that's going" }); }
+    return startJob(res, today, "build");
   }
   // the paper's mail: its address and app password (kept in the settings file, never sent back)
   if (req.method === "POST" && parts[2] === "account") {
