@@ -133,11 +133,69 @@ const ROWS: Row[] = [
   ["jio-financial", "Jio Financial Services", "જિયો ફાઇનાન્શિયલ", "n", ["Jio Financial"]],
 ];
 
-export const DEFAULT_COMPANIES: Company[] = ROWS.map(([id, name, gu, level, also]) => ({ id, name, gu, level: level === "h" ? "high" : "normal", ...(also?.length ? { also } : {}) }));
+// Their own news pages (10 Dec): each one read by the paper's own reader before it went in -- its robots rules
+// allow programs, it lists news and a story from it gives text. Left out: the sites that refuse programs (Amul,
+// Elecon, GMDC by their robots rules; Apollo, Dr. Reddy's, Torrent turn them away), pages drawn by scripts in a
+// browser (Wipro, Tata, Cipla, Maruti and others) and companies without a news page. Their news still comes from the feeds.
+const SITES: Record<string, string> = {
+  "adani": "https://www.adani.com/newsroom",
+  "air-india": "https://www.airindia.com/in/en/newsroom/press-release.html",
+  "airtel": "https://www.airtel.in/press-release",
+  "alembic": "https://alembicpharmaceuticals.com/media",
+  "arvind": "https://www.arvind.com/media-releases",
+  "astral": "https://www.astralltd.com/feed",
+  "axis": "https://www.axisbank.com/about-us/press-releases",
+  "bhel": "https://www.bhel.com/press-release",
+  "bob": "https://www.bankofbaroda.in/media/press-releases",
+  "bpcl": "https://www.bharatpetroleum.in/media/press-releases.aspx",
+  "cadila": "https://www.cadilapharma.com/media",
+  "cera": "https://www.cera-india.com/media-coverage-and-press-release",
+  "coal-india": "https://www.coalindia.in/news-media/",
+  "dabur": "https://www.dabur.com/news",
+  "gacl": "https://www.gacl.com/feed",
+  "gail": "https://www.gailonline.com/PressRelease.html",
+  "gipcl": "https://www.gipcl.com/press-releases",
+  "godrej": "https://www.godrejindustries.com/media",
+  "gsfc": "https://www.gsfclimited.com/gsfc-media-release",
+  "hero": "https://www.heromotocorp.com/en-in/company/newsroom/press-release-news-and-media.html",
+  "hindalco": "https://www.hindalco.com/media/press-releases",
+  "hpcl": "https://www.hindustanpetroleum.com/pressreleases",
+  "hul": "https://www.hul.co.in/news/press-releases/",
+  "hyundai": "https://www.hyundai.com/in/en/hyundai-story/media-center",
+  "icici": "https://www.icicibank.com/about-us/news",
+  "indigo": "https://www.goindigo.in/press-releases.html",
+  "infosys": "https://www.infosys.com/newsroom/press-releases.html",
+  "intas": "https://www.intaspharma.com/media",
+  "itc": "https://www.itcportal.com/media-centre/press-releases.aspx",
+  "jsw": "https://www.jsw.in/newsroom",
+  "jyoti-cnc": "https://www.jyoti.co.in/feed",
+  "lic": "https://licindia.in/press-release",
+  "lupin": "https://www.lupin.com/media/press-releases/",
+  "mahindra": "https://www.mahindra.com/news-room/press-release",
+  "nestle": "https://www.nestle.in/media/pressreleases",
+  "ntpc": "https://ntpc.co.in/media/press-releases",
+  "ola": "https://www.olaelectric.com/newsroom",
+  "ongc": "https://ongcindia.com/web/eng/media/press-release",
+  "paytm": "https://paytm.com/blog/",
+  "rajoo": "https://www.rajoo.com/media-and-press.html",
+  "reliance": "https://www.ril.com/news-media/press-releases",
+  "shaily": "https://www.shaily.com/news",
+  "sunpharma": "https://sunpharma.com/media/press-releases/",
+  "suzlon": "https://www.suzlon.com/media/press/press-releases",
+  "tata-electronics": "https://www.tataelectronics.com/newsroom",
+  "techm": "https://www.techmahindra.com/insights/news",
+  "vi": "https://www.myvi.in/media/press-releases",
+};
+
+export const DEFAULT_COMPANIES: Company[] = ROWS.map(([id, name, gu, level, also]) => ({ id, name, gu, level: level === "h" ? "high" : "normal", ...(also?.length ? { also } : {}), ...(SITES[id] ? { site: SITES[id] } : {}) }));
 
 /** The companies the paper follows: the editor's list (the Companies screen), else the one above. */
 export function companies(store: Pick<Store, "setting">): Company[] {
-  return store.setting<Company[] | null>("companies", null) ?? DEFAULT_COMPANIES;
+  const saved = store.setting<Company[] | null>("companies", null);
+  if (!saved) return DEFAULT_COMPANIES;
+  // (a list saved before the news pages were added gets the paper's own for a company that never had one;
+  // one the editor cleared is kept as "": api/companies.ts)
+  return saved.map((c) => c.site === undefined && SITES[c.id] ? { ...c, site: SITES[c.id] } : c);
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -12,7 +12,7 @@ const clean = (x: unknown): Company | null => {
     id: String(c.id ?? "").trim() || `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     gu: gu || name, name: name || gu, level: c.level === "high" ? "high" : "normal",
     also: (Array.isArray(c.also) ? c.also : []).map((a) => String(a).trim()).filter(Boolean).slice(0, 20),
-    ...(/^https?:\/\/\S+$/.test(site) ? { site } : {}),
+    site: /^https?:\/\/\S+$/.test(site) ? site : "",
   };
 };
 
