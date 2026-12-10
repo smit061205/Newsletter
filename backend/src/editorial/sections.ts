@@ -71,16 +71,19 @@ export async function writeSections(store: Store, date: string, printed: Set<str
   const own = store.releases(day);
   const pibReleases = new Map(store.releases(date).filter((r) => r.source === "pib").map((r) => [storyIdOf(r), r]));
   const dayStories = new Map(store.stories(date).map((s) => [s.id, s]));
-  const usedOnDay = new Set(store.stories(date).flatMap((s) => [...(s.mergedFrom ?? []), ...(s.releaseId ? [s.releaseId] : [])]));
-  // (the headlines of the day's stories written from these same feeds: the AI leaves out the same news)
+  // (only what the day's pages printed counts as used: 10 Dec's company news, written for them but held for
+  // room, was then kept off the business page too and printed nowhere)
+  const onPages = store.stories(date).filter((s) => printed.has(s.id));
+  const usedOnDay = new Set(onPages.flatMap((s) => [s.id, ...(s.mergedFrom ?? []), ...(s.releaseId ? [s.releaseId] : [])]));
+  // (the headlines of the day's printed stories written from these same feeds: the AI leaves out the same news)
   const ownIds = new Set(own.map((r) => storyIdOf(r)));
-  const fromHere = store.stories(date).filter((s) => ownIds.has(s.id)).map((s) => s.headline);
+  const fromHere = onPages.filter((s) => ownIds.has(s.id)).map((s) => s.headline);
   let cost = 0;
   const out: Story[] = [];
   const chosen: { section: Section; stories: (Story | null)[]; picks: SectionPick[] }[] = [];
   await Promise.all(sections.map(async (section) => {
     // (an item already written for the day's own pages -- a followed company's news, 10 Dec -- isn't the page's again)
-    const mine = own.filter((r) => r.section === section.id && !dayStories.has(storyIdOf(r)) && !usedOnDay.has(r.id));
+    const mine = own.filter((r) => r.section === section.id && !usedOnDay.has(storyIdOf(r)) && !usedOnDay.has(r.id));
     // (the day's PIB news from the section's ministries, written already, that the day's pages didn't print)
     const ministries = section.ministries ? new RegExp(section.ministries, "i") : null;
     const pib = ministries ? [...pibReleases].filter(([id, r]) => ministries.test(r.ministry ?? "") && dayStories.has(id) && !printed.has(id)) : [];
