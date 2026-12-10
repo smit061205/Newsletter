@@ -1,7 +1,8 @@
-# A release build cancelled before it began -- GitHub's Mac machines busy, the job waiting
-# until it's cancelled with no step run (8-10 Dec, again and again) -- is run again by
-# itself, up to three more times, as the "Re-run failed jobs" button does. A build that
-# ran and failed is left as it is: that's a real fault to look at.
+# A release build that didn't finish -- GitHub's Mac machines busy, the job waiting until
+# it's cancelled with no step run (8-10 Dec, again and again), or GitHub failing as the
+# installer was attached ("Bad Gateway", v1.1.142) -- is run again by itself, up to three
+# more times, as the "Re-run failed jobs" button does. A real fault fails each time and
+# stays failed after the third, to be looked at.
 name: retry
 on:
   workflow_run:
@@ -22,11 +23,9 @@ jobs:
           RUN: ${{ github.event.workflow_run.id }}
           REPO: ${{ github.repository }}
         run: |
-          # the jobs that ended without a single step run (waiting for a machine) or were cancelled
-          never=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.conclusion == "cancelled" and ([.steps[]? | select(.conclusion == "success" or .conclusion == "failure")] | length == 0))] | length')
-          failed=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.conclusion == "failure")] | length')
-          echo "never began: $never, failed: $failed"
-          if [ "$never" -gt 0 ] && [ "$failed" -eq 0 ]; then
+          bad=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure")] | length')
+          echo "jobs that didn't finish: $bad"
+          if [ "$bad" -gt 0 ]; then
             sleep 60
             gh run rerun "$RUN" --failed -R "$REPO"
           fi
