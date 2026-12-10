@@ -198,6 +198,21 @@ export function companies(store: Pick<Store, "setting">): Company[] {
   return saved.map((c) => c.site === undefined && SITES[c.id] ? { ...c, site: SITES[c.id] } : c);
 }
 
+/** How much of their news (11 Dec, the developer: "give me power for setting custom news number limit"), on the
+ * Companies screen: the stories written a day at most, and how many of them the day's 4-page paper always prints. */
+export interface CompanyLimits { perDay: number; kept: number }
+export const DEFAULT_LIMITS: CompanyLimits = { perDay: 25, kept: 3 };
+/** (a day writes 60 at most, the cost; the 4-page paper keeps 8 at most, its room for the day's other news) */
+export const LIMITS_MOST: CompanyLimits = { perDay: 60, kept: 8 };
+export function companyLimits(store: Pick<Store, "setting">): CompanyLimits {
+  const got = store.setting<Partial<CompanyLimits> | null>("companyLimits", null) ?? {};
+  const one = (k: keyof CompanyLimits) => {
+    const n = Math.round(Number(got[k] ?? DEFAULT_LIMITS[k]));
+    return Number.isFinite(n) ? Math.max(0, Math.min(LIMITS_MOST[k], n)) : DEFAULT_LIMITS[k];
+  };
+  return { perDay: one("perDay"), kept: one("kept") };
+}
+
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const cache = new WeakMap<Company[], { re: RegExp; of: Map<string, Company> }[]>();
 /** Each company's names as one test: English ones as written, whole words (a name is a proper noun:

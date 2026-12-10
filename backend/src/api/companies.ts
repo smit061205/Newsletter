@@ -1,6 +1,6 @@
 // The companies the paper follows (editorial/companies.ts; 10 Dec): the list as the editor keeps it, changed on
 // the Companies screen (added, taken out, "high" or "normal", their news page), or back to the paper's own list.
-import { DEFAULT_COMPANIES, companies, type Company } from "../editorial/companies.ts";
+import { DEFAULT_COMPANIES, companies, companyLimits, type Company } from "../editorial/companies.ts";
 import { readJson, send, type Ctx } from "./http.ts";
 
 const clean = (x: unknown): Company | null => {
@@ -19,7 +19,13 @@ const clean = (x: unknown): Company | null => {
 export async function companyRoutes(c: Ctx) {
   const { store, req, res, parts } = c;
   if (parts[0] !== "api" || parts[1] !== "companies") return false;
-  if (req.method === "GET") return send(res, 200, { companies: companies(store), own: !!store.setting("companies", null) });
+  if (req.method === "GET") return send(res, 200, { companies: companies(store), own: !!store.setting("companies", null), limits: companyLimits(store) });
+  // how much of their news: the stories a day and those the 4-page paper always prints (kept within bounds: companyLimits)
+  if (req.method === "POST" && parts[2] === "limits") {
+    const body = (await readJson(req)) as { perDay?: unknown; kept?: unknown };
+    store.putSetting("companyLimits", { perDay: Number(body.perDay), kept: Number(body.kept) });
+    return send(res, 200, { limits: companyLimits(store) });
+  }
   if (req.method === "POST" && parts[2] === "reset") { store.putSetting("companies", null); return send(res, 200, { companies: DEFAULT_COMPANIES, own: false }); }
   if (req.method === "POST") {
     const body = (await readJson(req)) as { companies?: unknown[] };
