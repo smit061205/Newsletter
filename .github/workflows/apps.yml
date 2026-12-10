@@ -16,7 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        # (a push to main checks on Windows only: the release builds and checks the Mac app, and two Mac jobs at
+        # once waited for GitHub's Mac machines until both were cancelled, 10 Dec; pull requests and runs by hand check both)
+        os: ${{ github.event_name == 'push' && fromJSON('["windows-latest"]') || fromJSON('["windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
