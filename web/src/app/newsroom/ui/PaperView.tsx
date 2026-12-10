@@ -4,12 +4,12 @@
 // day's status; the side lists the page's stories and leads to all of them.
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { call, media, type IssueInfo, type StoryRow } from "../api";
+import { call, media, type IssueInfo, type PageItem, type PageItems, type StoryRow } from "../api";
 import { useStatus } from "../Shell";
 import s from "../newsroom.module.css";
 import { addDays, checkName, num, problems } from "./format";
 import { Button, Icon, Note, Skeleton, useApp } from "./kit";
-import { StoryPanel } from "./StoryPanel";
+import { editStory, StoryPanel } from "./StoryPanel";
 
 interface El { articleId?: string; kind: string; x?: number; y?: number; width?: number; height?: number; x1?: number; y1?: number; x2?: number; y2?: number }
 interface Issue { pages: { number: number; width: number; height: number; elements: El[] }[] }
@@ -31,7 +31,7 @@ function storyBoxes(page: Issue["pages"][number], ids: Set<string>) {
 /** `problems`: the issue's problems listed beside the page too (where nothing above lists them).
  * `eight`: the day's 8-page paper instead, to look at (its stories are changed on the day's paper). */
 export function PaperView({ problems: showProblems = false, onChanged, eight = false }: { problems?: boolean; onChanged?: () => void; eight?: boolean }) {
-  const { t, lang, date } = useApp();
+  const { t, lang, date, toast } = useApp();
   const { status, refresh } = useStatus();
   const [info, setInfo] = useState<IssueInfo | null>(null);
   const [issue, setIssue] = useState<Issue | null>(null);
@@ -40,6 +40,7 @@ export function PaperView({ problems: showProblems = false, onChanged, eight = f
   const [editing, setEditing] = useState<StoryRow | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
   const [error, setError] = useState("");
+  const [items, setItems] = useState<PageItems | null>(null);
 
   const has = !!status?.issue;
   const version = status?.issue?.version;
@@ -48,7 +49,17 @@ export function PaperView({ problems: showProblems = false, onChanged, eight = f
     call<IssueInfo>(`/api/issues/${date}`).then(setInfo).catch((e) => setError(e.message));
     call<Issue>(eight ? `/api/issues/${date}/pages8` : `/api/issue?date=${date}`).then(setIssue).catch((e) => setError(e.message));
     call<StoryRow[]>(`/api/stories?date=${date}`).then(setStories).catch(() => {});
+    call<PageItems>(`/api/issues/${date}/items${eight ? "?eight=1" : ""}`).then(setItems).catch(() => {});
   }, [date, has, eight]);
+  // any item taken out, brought back or out of the column: the paper laid out again (10 Dec: "full power")
+  const change = async (id: string, what: Record<string, unknown>) => {
+    try {
+      await editStory(date, id, what);
+      toast(t("items.redo"));
+      refresh(); load(); onChanged?.();
+    } catch (e) { setError((e as Error).message); }
+  };
+  const nameOf = (x: PageItem) => x.kind === "card" ? t("items.card") : x.kind === "ad" ? t("items.ad", { name: x.label }) : x.label;
   useEffect(() => { setN(1); setInfo(null); setIssue(null); }, [date, eight]);
   // (the title's date and number changed since: the same version, new pictures)
   const v = `${version}${(info?.report as { titledAt?: string } | undefined)?.titledAt ?? ""}`;
@@ -95,14 +106,45 @@ export function PaperView({ problems: showProblems = false, onChanged, eight = f
         <aside className={s.paperSide}>
           <div className={s.card}>
             <h2 className={s.cardTitle}>{t("paper.page", { n: num(lang, n) })}</h2>
-            <p className={s.faint}>{t(eight ? "paper.eightLook" : "paper.click")}</p>
-            {!eight && <ul className={s.onPage}>
-              {[...placed.values()].filter((p) => p.page === n).map((p) => (
-                <li key={p.story}><button onClick={() => open(p.story)}>{p.headline}</button></li>
-              ))}
-            </ul>}
+            <p className={s.faint}>{t(eight ? (n <= 3 ? "items.eightNote" : "paper.eightLook") : "paper.click")}</p>
+            <ul className={s.items}>
+              {(items?.pages.find((p) => p.number === n)?.items ?? []).map((x) => {
+                const label = <>{x.kind === "column" && <strong>{t("items.column")}: </strong>}{x.kind === "article" && <strong>{t("items.article")}: </strong>}{nameOf(x)}</>;
+                return (
+                  <li key={x.id}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {x.image && <img src={media(x.image)} alt="" />}
+                    {stories.some((y) => y.id === x.id) && !(eight && n <= 3)
+                      ? <button className={s.itemName} onClick={() => open(x.id)}>{label}</button> : <span className={s.itemName}>{label}</span>}
+                    {!(eight && n <= 3) && <span className={s.itemActs}>
+                      <Button kind="danger" onClick={() => change(x.id, { drop: true })}>{t("items.remove")}</Button>
+                      {x.kind === "column" && !eight && <Button kind="quiet" onClick={() => change(x.id, { notColumn: true })}>{t("items.notColumn")}</Button>}
+                    </span>}
+                  </li>
+                );
+              })}
+            </ul>
             <Link className={s.btn} href="/newsroom/stories">{Icon.stories()}{t("paper.allStories")}</Link>
           </div>
+          {items && !eight && (
+            <div className={s.card}>
+              <label className={s.switch}><input type="checkbox" checked={items.noColumn} onChange={(e) => change("column", { drop: e.target.checked })} />
+                <span>{t("items.noColumn")}</span></label>
+              <h2 className={s.cardTitle}>{t("items.removed")}</h2>
+              {items.removed.length + items.outOfColumn.length === 0 ? <p className={s.faint}>{t("items.removedNone")}</p> : (
+                <ul className={s.items}>
+                  {items.removed.map((x) => (
+                    <li key={x.id}><span className={s.itemName}>{nameOf(x)}</span>
+                      <span className={s.itemActs}><Button onClick={() => change(x.id, { drop: false })}>{t("items.back")}</Button></span></li>
+                  ))}
+                  {items.outOfColumn.map((x) => (
+                    <li key={`c-${x.id}`}><span className={s.itemName}><strong>{t("items.outOfColumn")}: </strong>{x.label}</span>
+                      <span className={s.itemActs}><Button onClick={() => change(x.id, { notColumn: false })}>{t("items.back")}</Button></span></li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           {todo.length > 0 && (
             <div className={s.card}>
               <ul className={s.problemList}>

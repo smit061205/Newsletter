@@ -1,0 +1,85 @@
+"use client";
+// કંપનીઓ / Companies (the developer, 10 Dec: "add 100 companies in tracking ... put them in priority. give me
+// power to change that also"): the companies the paper follows, their news written every day and placed higher
+// (backend editorial/companies.ts). Each "high" or "normal", other names it's written by, and its own news page.
+import { useEffect, useMemo, useState } from "react";
+import { call } from "../api";
+import { TopBar } from "../Shell";
+import s from "../newsroom.module.css";
+import { num } from "../ui/format";
+import { Button, Icon, Note, useApp } from "../ui/kit";
+
+interface Company { id: string; gu: string; name: string; also?: string[]; level: "high" | "normal"; site?: string; /** the other names as typed */ alsoText?: string }
+interface Book { companies: Company[]; own: boolean }
+const withText = (l: Company[]) => l.map((c) => ({ ...c, alsoText: (c.also ?? []).join(", ") }));
+
+export default function Companies() {
+  const { t, lang, toast } = useApp();
+  const [list, setList] = useState<Company[] | null>(null);
+  const [changed, setChanged] = useState(false);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => { call<Book>("/api/companies").then((b) => setList(withText(b.companies))).catch((e) => setError(e.message)); }, []);
+  const set = (id: string, change: Partial<Company>) => { setList((l) => l!.map((c) => (c.id === id ? { ...c, ...change } : c))); setChanged(true); };
+  const remove = (id: string) => { setList((l) => l!.filter((c) => c.id !== id)); setChanged(true); };
+  const add = () => { setList((l) => [{ id: `c-${Date.now().toString(36)}`, gu: "", name: "", level: "high" }, ...l!]); setQuery(""); setChanged(true); };
+  const save = async () => {
+    setSaving(true); setError("");
+    try {
+      const b = await call<Book>("/api/companies", { json: { companies: list!.map(({ alsoText, ...c }) => ({ ...c, also: (alsoText ?? "").split(",").map((x) => x.trim()).filter(Boolean) })) } });
+      setList(withText(b.companies)); setChanged(false); toast(t("co.saved"));
+    } catch (e) { setError((e as Error).message); }
+    setSaving(false);
+  };
+  const reset = async () => {
+    if (!confirm(t("co.resetAsk"))) return;
+    const b = await call<Book>("/api/companies/reset", { method: "POST" });
+    setList(withText(b.companies)); setChanged(false); toast(t("co.saved"));
+  };
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (list ?? []).filter((c) => !q || `${c.gu} ${c.name} ${c.alsoText ?? ""}`.toLowerCase().includes(q));
+  }, [list, query]);
+  const high = (list ?? []).filter((c) => c.level === "high").length;
+
+  return (
+    <div className={s.inner}>
+      <TopBar title={t("co.title")} />
+      <p className={s.muted} style={{ margin: 0 }}>{t("co.intro")}</p>
+      {error && <Note tone="bad">{error}</Note>}
+      <div className={s.card}>
+        <div className={s.row} style={{ flexWrap: "wrap", gap: 8 }}>
+          <Button kind="primary" icon={Icon.check()} onClick={save} disabled={!changed || saving}>{t("co.save")}</Button>
+          <Button onClick={add}>{t("co.add")}</Button>
+          <input className={s.input} style={{ flex: 1, minWidth: 200 }} placeholder={t("co.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Button kind="quiet" onClick={reset}>{t("co.reset")}</Button>
+        </div>
+        {list && <p className={s.faint}>{t("co.count", { n: num(lang, list.length), h: num(lang, high) })}</p>}
+        {changed && <Note tone="warn">{t("co.unsaved")}</Note>}
+        <div className={s.list}>
+          {shown.map((c, i) => (
+            <div key={c.id || `new-${i}`} className={s.card} style={{ display: "grid", gap: 8, gridTemplateColumns: "1fr 1fr", padding: 12 }}>
+              <label className={s.field}><span className={s.label}>{t("co.gu")}</span>
+                <input className={s.input} value={c.gu} onChange={(e) => set(c.id, { gu: e.target.value })} /></label>
+              <label className={s.field}><span className={s.label}>{t("co.name")}</span>
+                <input className={s.input} value={c.name} onChange={(e) => set(c.id, { name: e.target.value })} /></label>
+              <label className={s.field}><span className={s.label}>{t("co.also")}</span>
+                <input className={s.input} value={c.alsoText ?? ""} onChange={(e) => set(c.id, { alsoText: e.target.value })} /></label>
+              <label className={s.field}><span className={s.label}>{t("co.site")}</span>
+                <input className={s.input} placeholder="https://" value={c.site ?? ""} onChange={(e) => set(c.id, { site: e.target.value })} /></label>
+              <div className={s.row} style={{ gridColumn: "1 / -1", justifyContent: "space-between" }}>
+                <div className={s.segmented} role="group" aria-label={t("co.level")}>
+                  <button aria-pressed={c.level === "high"} onClick={() => set(c.id, { level: "high" })}>{t("co.high")}</button>
+                  <button aria-pressed={c.level === "normal"} onClick={() => set(c.id, { level: "normal" })}>{t("co.normal")}</button>
+                </div>
+                <Button kind="danger" icon={Icon.trash()} onClick={() => remove(c.id)}>{t("co.remove")}</Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

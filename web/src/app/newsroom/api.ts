@@ -16,6 +16,9 @@ export interface Report {
   plan?: { id: string; rank: number; reason: string }[];
   whiteSpace?: { page: number; col: number; height: number; y: number }[];
 }
+/** What's on each page, to take out, and what was (the Paper screen, 10 Dec). */
+export interface PageItem { id: string; kind: "story" | "article" | "column" | "ad" | "card"; label: string; image?: string }
+export interface PageItems { pages: { number: number; items: PageItem[] }[]; removed: PageItem[]; outOfColumn: { id: string; label: string }[]; noColumn: boolean }
 export interface IssueInfo { date: string; version: number; status: string; report: Report;
   /** the 8-page paper was made from this version too (its PDF: /api/issues/<date>/pdf8) */
   eight?: boolean;

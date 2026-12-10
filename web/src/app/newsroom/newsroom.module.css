@@ -265,6 +265,14 @@
 .onPage button { width: 100%; text-align: left; border: 0; border-top: 1px solid var(--hairline); background: none; padding: 9px 2px; cursor: pointer; font-size: 14px; line-height: 1.45; }
 .onPage li:first-child button { border-top: 0; }
 .onPage button:hover { color: var(--accent); }
+/* each thing on a page with its Remove (the Paper screen, 10 Dec) */
+.items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.items li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 2px; border-top: 1px solid var(--hairline); }
+.items li:first-child { border-top: 0; }
+.items .itemName { flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; }
+.items button.itemName:hover { color: var(--accent); }
+.items .itemActs { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.items img { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; flex: none; }
 /* (after the rules they adjust) */
 @media (max-width: 1100px) { .paperLayout { grid-template-columns: 80px minmax(0, 1fr); } .paperSide { grid-column: 1 / -1; position: static; } }
 @media (max-width: 640px) { .paperLayout { grid-template-columns: 1fr; } .thumbs { flex-direction: row; overflow-x: auto; position: static; } .thumb { width: 72px; } }

@@ -17,6 +17,8 @@ import { OUT_DIR, outName } from "./config.ts";
 import type { EnginePage } from "./layout/engine.ts";
 import { sectionsDay, type Job, type JobStep, type Progress, type StepName, type Store } from "./store.ts";
 
+/** The most stories of the followed companies' news written in a day (editorial/companies.ts). */
+const COMPANY_STORIES = 4;
 export const STEPS: StepName[] = ["fetch", "rewrite", "topup", "fill", "build", "sections"];
 
 /** The day's paper as last laid out here: the 8-page paper's first pages (step "sections"). */
@@ -302,6 +304,28 @@ async function step(store: Store, date: string, name: StepName, say: (s: string)
       const { writeFeatures } = await import("./editorial/features.ts");
       const { profile } = await import("./profile.ts");
       const WANT = 1.1;
+      // the followed companies' news, every day and first (editorial/companies.ts; 10 Dec, the developer: "put them in
+      // priority"): from the outlets' feeds and the companies' own pages, up to a few stories a day, written once
+      if (profile.news && profile.language.lang === "gu") {
+        const done = store.setting<number>(`companyNews|${date}`, 0);
+        if (done < COMPANY_STORIES) try {
+          if (newsRead?.date === date) await newsRead.run;
+          newsRead = null;
+          const { ingestNews } = await import("./ingest/sections.ts");
+          const { ingestCompanies } = await import("./ingest/companies.ts");
+          const { ingestSections } = await import("./ingest/sections.ts");
+          if (sectionsRead?.date === date) await sectionsRead.run;
+          sectionsRead = null;
+          await Promise.all([timed("the news outlets", () => ingestNews(store, date, say)), timed("the business feeds", () => ingestSections(store, date, say)),
+                             timed("the companies' own news", () => ingestCompanies(store, date, say))]);
+          const { writeNews } = await import("./editorial/news.ts");
+          const got = await timed("the companies' stories", () => writeNews(store, date, COMPANY_STORIES - done, say, { companies: true }));
+          if (got?.written) { store.putSetting(`companyNews|${date}`, done + got.written); say(`the companies: ${got.written} story(ies) of their news`); }
+        } catch (e) {
+          if (stopping) throw e;
+          say(`  the companies' news couldn't be written (${e instanceof Error ? e.message : e})`);
+        }
+      }
       for (let round = 0; round < 4; round++) {
         const ctx = await fillContext(store, date);
         const share = ctx.share();
@@ -463,6 +487,19 @@ async function step(store: Store, date: string, name: StepName, say: (s: string)
           w = await writeSections(store, date, printed, say);
           r = await lay(round);
           cost += w.cost + (r.report.cost ?? 0);
+        }
+        // a story of its own pages still failing the fact check after the mending: left out and the pages laid out
+        // once more -- there's other news, and a wrong figure is worse than none (10 Dec: "1990", not in its release)
+        const facts = r.report.gates.find((g) => g.gate.startsWith("6 ") && !g.pass);
+        if (facts) {
+          const own = new Set((r.report as unknown as { placed: { page: number; story: string }[] }).placed.filter((p) => p.page > base.pages.length - 1).map((p) => p.story));
+          const wrong = new Set([...facts.detail.matchAll(/\b([a-z]\d{6,})\b/g)].map((m) => m[1]).filter((id) => own.has(id) && w.stories.some((x) => x.id === id)));
+          if (wrong.size) {
+            say(`  the 8 pages: ${[...wrong].join(", ")} still not matching ${wrong.size === 1 ? "its" : "their"} source: left out`);
+            w = { ...w, stories: w.stories.filter((x) => !wrong.has(x.id)) };
+            r = await lay(3);
+            cost += r.report.cost ?? 0;
+          }
         }
         // (its pages as laid out, for the CorelDRAW PDF: export/pdf-editable.ts)
         const { writeFile } = await import("node:fs/promises");

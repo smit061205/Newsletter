@@ -55,6 +55,7 @@ import { currentJob, onJob, runPipeline, settleInterrupted } from "./pipeline.ts
 import type { StepName, Store } from "./store.ts";
 import { adsRoutes } from "./api/ads.ts";
 import { mlaRoutes } from "./api/mlas.ts";
+import { companyRoutes } from "./api/companies.ts";
 import { copiesRoutes } from "./api/copies.ts";
 import { authorized, LOOPBACK, newsroomOrigins, send, type Ctx } from "./api/http.ts";
 import { issuesRoutes } from "./api/issues.ts";
@@ -162,7 +163,7 @@ export async function serve(store: Store, opts: { port: number; host?: string; l
       const paper = url.searchParams.get("paper");
       if (paper && !settingsOf(store).editions.some((e) => e.id === paper)) return send(res, 404, { error: `no paper ${paper}` });
       const c: Ctx = paper ? { ...main, store: sisterStore(store, paper), startJob: startSister(paper), later: (date) => afterSister.add(`${paper}|${date}`) } : main;
-      if (await issuesRoutes(c) || await copiesRoutes(main) || await mlaRoutes(main) || await releasesRoutes(main) || await adsRoutes(c) || await settingsRoutes(c)) return;
+      if (await issuesRoutes(c) || await copiesRoutes(main) || await mlaRoutes(main) || await companyRoutes(main) || await releasesRoutes(main) || await adsRoutes(c) || await settingsRoutes(c)) return;
       if (parts[0] === "api" && parts[1] === "papers") return await papersApi(req, res, parts, url);
       return send(res, 404, { error: "not found" });
     } catch (e) {
