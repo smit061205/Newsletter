@@ -443,20 +443,6 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       .sort(byRank);
     // the editorial plan ranks the day's stories (an editor's own rank wins)
     const rankedByEditor = new Set(edits.filter((e) => typeof e.change.priority === "number").map((e) => e.storyId));
-    // a story about a followed company placed higher (editorial/companies.ts, 10 Dec: "put them in priority"):
-    // a "high" one with the official news; never above what the editor ranked himself, or his own words
-    {
-      const followed = companies(store);
-      let n = 0;
-      pool = pool.map((s) => {
-        if (rankedByEditor.has(s.id) || wordForWord(s) || alwaysPrinted(s)) return s;
-        const c = companyIn(aboutText(s), followed);
-        const to = c ? Math.min(s.priority, c.level === "high" ? 2 : 3) : s.priority;
-        if (to !== s.priority) n++;
-        return to !== s.priority ? { ...s, priority: to } : s;
-      });
-      if (n) log(`  ${n} story(ies) about the followed companies placed higher`);
-    }
     // (his own lead: a story he ranked "the lead" himself)
     const ownLead = (s: Story | undefined) => !!s && rankedByEditor.has(s.id) && s.priority === 1;
     // (a story he chose for the front page is his choice too: kept in, never ranked again by the plan, 8 Dec)
@@ -472,6 +458,21 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       pool = pool.map((s) => (!rankedByEditor.has(s.id) && by.has(s.id) ? { ...s, priority: by.get(s.id)!.rank } : s))
         .sort(byRank);
       log(`  editorial plan: leads ${planned.plan.filter((p) => p.rank === 1).map((p) => p.id).join(", ") || "none"}`);
+    }
+    // a story about a followed company placed higher (editorial/companies.ts, 10 Dec: "put them in priority"),
+    // after the plan's ranks (10 Dec's first paper: the plan ranked them 4 and 5 again and all four were held for room):
+    // a "high" one with the official news; never above what the editor ranked himself, or his own words
+    {
+      const followed = companies(store);
+      let n = 0;
+      pool = pool.map((s) => {
+        if (rankedByEditor.has(s.id) || wordForWord(s) || alwaysPrinted(s)) return s;
+        const c = companyIn(aboutText(s), followed);
+        const to = c ? Math.min(s.priority, c.level === "high" ? 2 : 3) : s.priority;
+        if (to !== s.priority) n++;
+        return to !== s.priority ? { ...s, priority: to } : s;
+      }).sort(byRank);
+      if (n) log(`  ${n} story(ies) about the followed companies placed higher`);
     }
     // nothing that reads old the morning the paper is read (5 Nov: All India Radio's "the
     // cabinet meets today" and a US election's early leads, its result in another story
