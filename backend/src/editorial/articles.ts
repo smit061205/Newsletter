@@ -13,6 +13,8 @@ import { MEDIA_DIR } from "../config.ts";
 import { sisterDir } from "../sister.ts";
 import type { Story } from "../store.ts";
 import type { Article } from "./copies.ts";
+import { profile } from "../profile.ts";
+import { env, openRouter } from "./rewrite.ts";
 
 const fileOf = (date: string, sister?: string) =>
   sister ? path.join(sisterDir(sister), "articles", `${date}.json`) : path.join(MEDIA_DIR, date, "articles.json");
@@ -72,7 +74,54 @@ export async function takeArticles(date: string, given: GivenArticle[], prefix: 
                     ...(a.must || front || page || a.exact ? { must: true } : {}), ...(front ? { front: true } : {}),
                     ...(page && page > 1 ? { page } : {}), ...(a.exact ? { exact: true } : {}) });
   }
+  // an article given in English (or Hindi) put into the paper's Gujarati as it's saved (10 Dec: the INS Surat
+  // article printed in English); a sister paper's stay in its own language
+  if (!prefix.startsWith("paper-") && profile.language.lang === "gu") {
+    for (const [k, a] of articles.entries()) {
+      if (!foreign([...a.titles, ...a.decks, ...a.bodies].join(" "))) continue;
+      const got = await inGujarati(a).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+      if (typeof got === "string") return `લેખ ${k + 1} અંગ્રેજીમાં છે અને તેનું ગુજરાતી કરી ન શકાયું (${got}). થોડી વાર પછી ફરી સાચવો.`;
+      articles[k] = { ...a, ...got };
+    }
+  }
   return articles;
+}
+
+/** Mostly letters of another script than Gujarati's: English (Latin) or Hindi (Devanagari). */
+export function foreign(text: string): boolean {
+  const gu = (text.match(/[\u0A80-\u0AFF]/g) ?? []).length;
+  const other = (text.match(/[A-Za-z\u0900-\u097F]/g) ?? []).length;
+  return other > 40 && other > 2 * gu;
+}
+
+/** An article's titles, sub-headings and texts in Gujarati: whole, every fact and number kept, nothing added or cut. */
+async function inGujarati(a: Article): Promise<Pick<Article, "titles" | "decks" | "bodies">> {
+  const key = env("OPENROUTER_API_KEY");
+  if (!key) throw new Error("no AI key");
+  const res = await openRouter({
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "x-title": "Capital Kranti backend" },
+    body: JSON.stringify({
+      model: env("OPENROUTER_TRANSLATE_MODEL") ?? profile.editorial.translateModel, temperature: 0.2,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "You translate a Gujarati newspaper's article into natural newspaper Gujarati. Translate ALL of it: " +
+          "every paragraph, fact, name, date and number, in the same order and paragraphs; add nothing, leave nothing out, never shorten. " +
+          "Gujarati script throughout: names, ranks and titles as Gujarati papers write them (Chief Minister Shri Bhupendra Patel = " +
+          "મુખ્યમંત્રી શ્રી ભૂપેન્દ્ર પટેલ, Indian Navy = ભારતીય નૌકાદળ); only well-known abbreviations (ISRO, AI) may stay in English letters. " +
+          "Headlines are written in title form, not capitals. Answer JSON: {\"titles\": [...], \"decks\": [...], \"bodies\": [...]}, " +
+          "each list as long as the one given, in its order; paragraphs in a body separated by a blank line." },
+        { role: "user", content: JSON.stringify({ titles: a.titles, decks: a.decks, bodies: a.bodies }) },
+      ],
+    }),
+  }, 240);
+  if (!res.ok) throw new Error(`AI ${res.status}`);
+  const data = (await res.json()) as { choices: { message: { content: string } }[] };
+  const out = JSON.parse(data.choices[0].message.content.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "")) as Pick<Article, "titles" | "decks" | "bodies">;
+  const same = (x: unknown, n: number) => Array.isArray(x) && x.length === n && x.every((t) => typeof t === "string" && t.trim());
+  if (!same(out.titles, a.titles.length) || !same(out.decks, a.decks.length) || !same(out.bodies, a.bodies.length)) throw new Error("the translation came back incomplete");
+  if ([...out.titles, ...out.bodies].some((t) => foreign(t))) throw new Error("the translation wasn't in Gujarati");
+  return { titles: out.titles.map((t) => t.replace(/\s+/g, " ").trim()), decks: out.decks.map((t) => t.replace(/\s+/g, " ").trim()), bodies: out.bodies.map((t) => t.trim()) };
 }
 
 /** The first word of `text` with a Gujarati or Devanagari vowel sign or virama that follows no letter

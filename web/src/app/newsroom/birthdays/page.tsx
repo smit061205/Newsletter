@@ -32,6 +32,15 @@ export default function Birthdays() {
   const load = useCallback(() => { call<MlaBook>("/api/mlas").then((b) => { setBook(b); setError(""); }).catch((e) => setError(e.message)); }, []);
   useEffect(() => { load(); }, [load]);
 
+  // the card in the paper, on or off; tonight's paper, if made, is laid out again (10 Dec)
+  const setPrint = async (on: boolean) => {
+    setBook((b) => (b ? { ...b, print: on } : b));
+    try {
+      const r = await call<{ print?: boolean; rebuilding?: string } | { job?: unknown }>("/api/mlas/print", { json: { on } });
+      if (!("print" in r) || r.rebuilding) toast(t("bday.print.redo"));
+    } catch (e) { setError((e as Error).message); load(); }
+  };
+
   const addList = async (f: File | undefined) => {
     if (!f) return;
     setError("");
@@ -54,6 +63,13 @@ export default function Birthdays() {
       <p className={s.muted} style={{ margin: 0 }}>{t("bday.intro")}</p>
       {error && <Note tone="bad">{error}</Note>}
 
+      {book && (
+        <div className={s.card}>
+          <label className={s.switch}><input type="checkbox" checked={book.print} onChange={(e) => setPrint(e.target.checked)} /><span>{t("bday.print")}</span></label>
+          {!book.print && <p className={s.muted} style={{ margin: 0 }}>{t("bday.print.off")}</p>}
+        </div>
+      )}
+
       {book && book.mlas.length > 0 && (
         <div className={s.card}>
           <h2 className={s.cardTitle}>{t("bday.coming")}</h2>
@@ -62,7 +78,7 @@ export default function Birthdays() {
               {book.upcoming.map((b) => (
                 <MlaRow key={`${b.date}-${b.mla.id}`} mla={b.mla} onChange={load}
                   meta={[longDate(lang, b.date), t("bday.age", { n: num(lang, b.age) }), b.mla.seat].filter(Boolean).join(" · ")}
-                  badge={<>{b.date === book.paperDate && <Badge tone="accent" dot>{t("bday.inPaper")}</Badge>}{b.sent && <Badge tone="good">{t("bday.mail.badge")}</Badge>}</>}
+                  badge={<>{book.print && b.date === book.paperDate && <Badge tone="accent" dot>{t("bday.inPaper")}</Badge>}{b.sent && <Badge tone="good">{t("bday.mail.badge")}</Badge>}</>}
                   extra={<Button kind="primary" icon={Icon.external()} onClick={() => setMail(b)}>{t("bday.mail")}</Button>} />
               ))}
             </div>

@@ -94,7 +94,9 @@ export interface MlaMail { to: string; subject: string; body: string }
 export interface Birthday { date: string; age: number; mla: Mla; mail: MlaMail; sent: string | null }
 /** The paper's own mail, the birthday mails sent from it: its address, and whether its app password is set. */
 export interface MailAccount { from: string | null; password: boolean }
-export interface MlaBook { at: string | null; paperDate: string; mlas: Mla[]; upcoming: Birthday[]; account: MailAccount }
+export interface MlaBook { at: string | null; paperDate: string; mlas: Mla[]; upcoming: Birthday[]; account: MailAccount;
+  /** the card prints in the day's paper (the Birthdays screen's switch) */
+  print: boolean }
 export interface CopyArticle { titles: string[]; decks: string[]; bodies: string[]; photos: string[]; must?: boolean; front?: boolean;
   /** the page it prints on in every copy (9 Dec), and printed exactly as given */
   page?: number; exact?: boolean }
