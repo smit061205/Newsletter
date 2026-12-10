@@ -21,6 +21,7 @@ import { asIs, paragraphs } from "../editorial/rewrite.ts";
 import { newsOverlap, sameNewsIn } from "../editorial/translate.ts";
 import { storyIdOf, type Release, type Store } from "../store.ts";
 import { imageSize } from "./pib.ts";
+import { government, negative } from "../editorial/grim.ts";
 
 const SITE = process.env.CK_SITE_URL ?? "https://www.capitalkranti.co.in";
 const UA = "CapitalKranti-news-ingest/1.0";
@@ -81,6 +82,8 @@ export async function ingestSite(store: Store, date: string, opts: { log?: (s: s
     if (!s.headline.trim() || !body) continue;
     // (letters the paper's fonts can't print: 3 of 80 on 7 Nov)
     if (!settable(`${s.headline} ${s.deck} ${body}`)) continue;
+    // (never negative news in the column; the government's own first: 10 Dec)
+    if (negative({ headline: s.headline, deck: s.deck, kicker: "" })) continue;
     const twin = sameNewsIn({ headline: s.headline, body }, taken);
     if (twin) { log(`  ${s.headline.slice(0, 50)}: the same news as ${twin.source === "telegram" ? "the editor's" : twin.source === "pib" ? `PIB ${twin.id}` : `an earlier item (${twin.id})`}, left out`); continue; }
     const photo = s.photo ? await officialPhoto(s.photo.url, date, id).catch(() => null) : null;
@@ -121,12 +124,14 @@ export async function columnArticles(store: Store, date: string, count: number,
     const body = paragraphs(s.body).join("\n\n");
     if (!s.headline.trim() || body.split(/\s+/).filter(Boolean).length < opts.minWords) continue;
     if (!settable(`${s.headline} ${s.deck} ${body}`)) continue;
+    // (never negative news in the column; the government's own first: 10 Dec)
+    if (negative({ headline: s.headline, deck: s.deck, kicker: "" })) continue;
     const text = { headline: s.headline, body };
     if (sameNewsIn(text, [...taken, ...fit.map((x) => x.release)]) || opts.avoid?.some((a) => newsOverlap(text, a) >= 0.4)) continue;
     fit.push({
       release: { id, date, url: `${SITE}/story/${s.id}`, office: OFFICE, headline: s.headline, subhead: s.deck, body,
                  photos: [], fetchedAt: new Date().toISOString(), source: "site", lang: "gu", ministry: TIER[s.tier] ?? TIER.india },
-      local: Number(s.tier === "gujarat" || !!opts.prefers?.test(`${s.headline} ${body.slice(0, 300)}`)),
+      local: 2 * Number(government({ headline: s.headline, deck: s.deck })) + Number(s.tier === "gujarat" || !!opts.prefers?.test(`${s.headline} ${body.slice(0, 300)}`)),
     });
   }
   // (a stable sort: the website's order kept among Gujarat's and among the rest)
@@ -150,9 +155,10 @@ export function columnReleases(store: Store, date: string, count: number,
     const body = paragraphs(r.body).join("\n\n");
     if (!r.headline.trim() || body.split(/\s+/).filter(Boolean).length < opts.minWords) continue;
     if (!settable(`${r.headline} ${r.subhead} ${body}`)) continue;
+    if (negative({ headline: r.headline, deck: r.subhead, kicker: "" })) continue;
     const text = { headline: r.headline, body };
     if (sameNewsIn(text, [...told, ...fit.map((x) => x.release)]) || opts.avoid?.some((a) => newsOverlap(text, a) >= 0.4)) continue;
-    fit.push({ release: { ...r, photos: [] }, local: Number(/ગુજરાત|ગાંધીનગર|અમદાવાદ/.test(`${r.office} ${r.ministry ?? ""} ${r.headline}`) || !!opts.prefers?.test(`${r.headline} ${body.slice(0, 300)}`)) });
+    fit.push({ release: { ...r, photos: [] }, local: 2 + Number(/ગુજરાત|ગાંધીનગર|અમદાવાદ/.test(`${r.office} ${r.ministry ?? ""} ${r.headline}`) || !!opts.prefers?.test(`${r.headline} ${body.slice(0, 300)}`)) });
   }
   return fit.sort((a, b) => b.local - a.local).slice(0, count).map((x) => x.release);
 }

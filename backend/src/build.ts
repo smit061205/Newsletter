@@ -38,6 +38,7 @@ import { profile } from "./profile.ts";
 import { wordCount } from "./editorial/quality.ts";
 import { paperArticleStories } from "./editorial/articles.ts";
 import { alwaysPrinted, isAavtikal, newsDay, sectionsDay, storyIdOf, wordForWord, type Progress, type Store, type Story } from "./store.ts";
+import { government, negative } from "./editorial/grim.ts";
 
 type Opts = { log: (s: string) => void; issueNumber?: number; pages?: number; noReview?: boolean;
   /** the page review left to run after the paper is saved (reviewLater): the paper is ready a minute sooner */
@@ -544,9 +545,10 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     // developer: "the copy removed tantri sthanethi")
     if (columnTitle) {
       // (never an Aavtikal explainer: the column is the paper's own word on the day's news, Gujarat's first)
-      const fit = pool.filter((s) => !alwaysPrinted(s) && !rankedByEditor.has(s.id) && !isAavtikal(s) && wordCount(s.bodies.long) >= COLUMN_WORDS);
+      // (never negative news, the government's own first: 10 Dec, the developer; editorial/grim.ts)
+      const fit = pool.filter((s) => !alwaysPrinted(s) && !rankedByEditor.has(s.id) && !isAavtikal(s) && wordCount(s.bodies.long) >= COLUMN_WORDS && !negative(s));
       const prefers = profile.editorial.columnPrefers ? new RegExp(profile.editorial.columnPrefers) : null;
-      const local = (s: Story) => Number(!!prefers?.test(`${s.headline} ${s.bodies.long.slice(0, 300)}`));
+      const local = (s: Story) => 2 * Number(government(s)) + Number(!!prefers?.test(`${s.headline} ${s.bodies.long.slice(0, 300)}`));
       columnPicks = fit.sort((a, b) => local(b) - local(a) || Number(!!a.translatedFrom) - Number(!!b.translatedFrom) || Number(!!a.photo) - Number(!!b.photo)
                                      || b.bodies.long.length - a.bodies.long.length || a.id.localeCompare(b.id)).map((s) => s.id);
       // a copy given its own stories for it (editorial/copies.ts, 28 Nov): those alone, none another copy has,

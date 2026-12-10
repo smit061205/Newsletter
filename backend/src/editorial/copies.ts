@@ -45,6 +45,7 @@ import { newsOverlap } from "./translate.ts";
 import { paperArticles } from "./articles.ts";
 import { columnArticles, columnReleases } from "../ingest/site.ts";
 import { cutsOf, shortenArticles } from "./shorten.ts";
+import { government, negative } from "./grim.ts";
 
 export type Reword = "headline" | "headlineDeck" | "all";
 export type Shuffle = CopyOpts["shuffle"];
@@ -929,8 +930,8 @@ export async function makeCopies(store: Store, date: string, opts: { count: numb
       columns = [...columns, ...official];
       const prefers = profile.editorial.columnPrefers ? new RegExp(profile.editorial.columnPrefers) : null;
       const printed = new Set(day.pageOf.map(([id]) => id));
-      const local = (x: Story) => Number(!!prefers?.test(`${x.headline} ${x.bodies.long.slice(0, 300)}`));
-      const stories = store.stories(date).filter((x) => x.id !== day.column && x.id !== day.lead && !x.id.startsWith("f-") && !isAavtikal(x)
+      const local = (x: Story) => 2 * Number(government(x)) + Number(!!prefers?.test(`${x.headline} ${x.bodies.long.slice(0, 300)}`));
+      const stories = store.stories(date).filter((x) => x.id !== day.column && x.id !== day.lead && !x.id.startsWith("f-") && !isAavtikal(x) && !negative(x)
         && !alwaysPrinted(x) && !wordForWord(x) && !same.ids.includes(x.id) && wordCount(x.bodies.long) >= COLUMN_WORDS)
         .sort((a, b) => Number(printed.has(a.id)) - Number(printed.has(b.id)) || local(b) - local(a) || b.bodies.long.length - a.bodies.long.length || a.id.localeCompare(b.id));
       // the day before's stories its paper didn't print, already written in Gujarati (28 Nov: 25 of 51), after

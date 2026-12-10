@@ -30,3 +30,30 @@ export function grim(s: Pick<Story, "headline" | "deck" | "kicker">): boolean {
   const words = text.split(/[\s,.;:!?'"“”‘’()[\]{}\-–—/|…]+/u).filter(Boolean);
   return words.some((w) => BEGINS.some((b) => w.startsWith(b)) || ALONE.some((a) => ENDINGS.some((e) => w === a + e)));
 }
+
+/** Words that make news negative beyond the grim (10 Dec, the developer: "don't cover negative news in tantri
+ * sthanethi"): protests and strikes, disasters, scandals, quarrels and losses. */
+const DARK = [
+  "વિરોધ", "હડતાળ", "આંદોલન", "ધરણા", "બંધનું", "ઘેરાવ", "ભૂકંપ", "વાવાઝોડ", "ચક્રવાત", "ભૂસ્ખલન", "દુકાળ",
+  "આફત", "હોનારત", "કરુણ", "દુઃખદ", "ભ્રષ્ટાચાર", "ગેરરીતિ", "ગેરકાયદ", "જપ્ત", "આરોપ", "વિવાદ", "નુકસાન",
+  "તણાવ", "યુદ્ધ", "રોગચાળ", "બીમારી", "ધમકી", "બરતરફ", "સસ્પેન્ડ", "નિંદા", "તોડફોડ", "ફરાર", "ગુમ", "ઠાર",
+];
+/** Short ones negative only as themselves or with a case ending: "પૂર" (a flood) but not "પૂર્વ" (east). */
+const DARK_ALONE = ["પૂર", "દંડ"];
+
+/** Negative news, never in the editor's column: the grim, or protests, disasters, scandals, quarrels. */
+export function negative(s: Pick<Story, "headline" | "deck" | "kicker">): boolean {
+  if (grim(s)) return true;
+  const words = `${s.kicker ?? ""} ${s.headline ?? ""} ${s.deck ?? ""}`.replace(/[​-‍⁠﻿]/g, "")
+    .split(/[\s,.;:!?'"“”‘’()[\]{}\-–—/|…]+/u).filter(Boolean);
+  return words.some((w) => DARK.some((d) => w.startsWith(d)) || DARK_ALONE.some((a) => ENDINGS.some((e) => w === a + e)));
+}
+
+/** The government's own news (10 Dec, the developer: "cover government news also" in the editor's column): an
+ * official source (PIB, the CMO, All India Radio, any .gov.in or .nic.in site), or a scheme, decision or work of
+ * a government or minister named in its headline or sub-heading. */
+const GOVERNMENT = /સરકાર|મંત્રી|મંત્રાલય|યોજના|મુખ્યમંત્રી|વડાપ્રધાન|પ્રધાનમંત્રી|રાષ્ટ્રપતિ|રાજ્યપાલ|કલેક્ટર|મહાનગરપાલિકા|નગરપાલિકા|પંચાયત|વિભાગ|કેબિનેટ|લોકાર્પણ|ખાતમુહૂર્ત|શિલાન્યાસ/;
+export function government(s: { headline: string; deck?: string; subhead?: string; source?: string | null; url?: string }): boolean {
+  const from = `${s.source ?? ""} ${s.url ?? ""}`;
+  return /\bpib\b|\bcmo\b|\bair\b|\.gov\.in|\.nic\.in/.test(from) || GOVERNMENT.test(`${s.headline} ${s.deck ?? s.subhead ?? ""}`);
+}
