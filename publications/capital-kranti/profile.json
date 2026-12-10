@@ -71,6 +71,48 @@
           "name": "SEBI",
           "url": "https://www.sebi.gov.in/sebirss.xml",
           "lang": "en"
+        },
+        {
+          "id": "ie-companies",
+          "name": "The Indian Express: companies",
+          "url": "https://indianexpress.com/section/business/companies/feed/",
+          "lang": "en"
+        },
+        {
+          "id": "businessline-companies",
+          "name": "The Hindu BusinessLine: companies",
+          "url": "https://www.thehindubusinessline.com/companies/feeder/default.rss",
+          "lang": "en"
+        },
+        {
+          "id": "mint-companies",
+          "name": "Mint: companies",
+          "url": "https://www.livemint.com/rss/companies",
+          "lang": "en"
+        },
+        {
+          "id": "hindu-industry",
+          "name": "The Hindu: industry",
+          "url": "https://www.thehindu.com/business/Industry/feeder/default.rss",
+          "lang": "en"
+        },
+        {
+          "id": "businesstoday",
+          "name": "Business Today",
+          "url": "https://www.businesstoday.in/rss/latest-news",
+          "lang": "en"
+        },
+        {
+          "id": "moneycontrol-business",
+          "name": "Moneycontrol: business",
+          "url": "https://www.moneycontrol.com/rss/business.xml",
+          "lang": "en"
+        },
+        {
+          "id": "et-companies",
+          "name": "The Economic Times: companies",
+          "url": "https://economictimes.indiatimes.com/news/company/rssfeeds/2143429.cms",
+          "lang": "en"
         }
       ]
     },

@@ -44,7 +44,7 @@ export async function writeNews(store: Store, date: string, want: number, log: (
   const candidates = items.map((r, k) => ({ id: storyIdOf(r), line: line(String(k + 1), r.office, r.headline, r.body) }));
   const have = day.map((s) => s.headline).filter(Boolean);
   // (a very short day wants more than a section page's nine: 28 Nov's pages were a third full)
-  const got = await pick(store, date, news, candidates.map((c) => c.line), candidates.map((c) => c.id), key, log, have, Math.min(MOST, Math.max(9, want)));
+  const got = await pick(store, date, news, candidates.map((c) => c.line), candidates.map((c) => c.id), key, log, have, opts.companies ? want : Math.min(MOST, Math.max(9, want)));
   let cost = got?.cost ?? 0;
   if (!got) return { written: 0, cost };
   const picks = got.picks.slice(0, want);

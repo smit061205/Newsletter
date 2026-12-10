@@ -103,6 +103,8 @@ export interface Story {
   front?: boolean;
   /** the paper's "તંત્રી સ્થાનેથી" box: a framed story with its title on a ribbon, no photo, one wide column (build.ts) */
   editorsColumn?: boolean;
+  /** a followed company's news the day's pages keep in, never held for room (build.ts, 11 Dec: "we need to cover all the companies") */
+  keep?: boolean;
   /** Translated from another language (its code, e.g. "hi"): the editor checks it against the original. */
   translatedFrom?: string;
   /** the 8-page paper's section page it's for (profile sections), the day's paper's stories have none */

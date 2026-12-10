@@ -111,6 +111,8 @@ async function sharpPhotos(pool: Story[]): Promise<Set<string>> {
 }
 /** Letters a story may lose to the fonts (a stray sign) before it's left out (a word in another script). */
 const LOST_MOST = 3;
+/** A followed company's stories the day's pages keep in at most (11 Dec); the rest go to the business page. */
+const KEEP_COMPANIES = 3;
 /** Stories weighed for each page at most, the likeliest first (a page prints 5 to 10). */
 const POOL_PER_PAGE = 15;
 /** Most important first; of equal rank, one with a photo first (28 Oct: the
@@ -473,6 +475,16 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
         return to !== s.priority ? { ...s, priority: to } : s;
       }).sort(byRank);
       if (n) log(`  ${n} story(ies) about the followed companies placed higher`);
+      // the best of them never held for room (11 Dec: "we need to cover all the companies"), the "high" ones first;
+      // the rest go to the 8-page paper's business page when the day's pages have no room (editorial/sections.ts)
+      const ofCompany = pool.filter((s, i) => i > 0 && !s.editorsColumn && !rankedByEditor.has(s.id) && !wordForWord(s) && !alwaysPrinted(s))
+        .map((s) => ({ s, c: companyIn(aboutText(s), followed) })).filter((x) => !!x.c)
+        .sort((a, b) => Number(b.c!.level === "high") - Number(a.c!.level === "high") || a.s.priority - b.s.priority)
+        .slice(0, KEEP_COMPANIES).map((x) => x.s.id);
+      if (ofCompany.length) {
+        pool = pool.map((s) => (ofCompany.includes(s.id) ? { ...s, keep: true } : s));
+        log(`  the followed companies' news kept in: ${ofCompany.join(", ")}`);
+      }
     }
     // nothing that reads old the morning the paper is read (5 Nov: All India Radio's "the
     // cabinet meets today" and a US election's early leads, its result in another story
@@ -803,7 +815,7 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     // every one that must print, leave plenty to choose from; the rest are left out for room
     const spares: Story[] = [];
     if (!opts.sections && pool.length > total * POOL_PER_PAGE) {
-      const mustPrint = (x: Story, i: number) => i === 0 || alwaysPrinted(x) || rankedByEditor.has(x.id) || front.includes(x.id) || pinPage.has(x.id) || columnPicks.includes(x.id);
+      const mustPrint = (x: Story, i: number) => i === 0 || alwaysPrinted(x) || !!x.keep || rankedByEditor.has(x.id) || front.includes(x.id) || pinPage.has(x.id) || columnPicks.includes(x.id);
       let room = total * POOL_PER_PAGE - pool.filter(mustPrint).length;
       pool = pool.filter((x, i) => mustPrint(x, i) || room-- > 0 || !spares.push(x));
       log(`  the ${pool.length} likeliest stories weighed for the pages; ${spares.length} more left out for room`);

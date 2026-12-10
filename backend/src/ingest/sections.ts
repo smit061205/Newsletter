@@ -16,6 +16,7 @@ import { MEDIA_DIR } from "../config.ts";
 import { profile } from "../profile.ts";
 import { newsDay, sectionsDay, type Release, type Store } from "../store.ts";
 import { decodeEntities, imageSize } from "./pib.ts";
+import { companies, companyIn } from "../editorial/companies.ts";
 
 const UA = "CapitalKranti-news-ingest/1.0";
 const PAUSE_MS = 500;
@@ -25,6 +26,8 @@ const ID_BASE = 8_000_000_000;
 const NEWS_BASE = 9_000_000_000;
 /** The newest items read from each feed (a feed lists 30-200; a page prints six or seven). */
 const PER_FEED = 8;
+/** and every item of the day naming a followed company, up to this many more (11 Dec: "cover all the companies") */
+const PER_FEED_COMPANIES = 30;
 /** The fewest words an item's page must give for a story to be written from it. */
 const MIN_WORDS = 80;
 
@@ -164,7 +167,12 @@ async function readFeeds(store: Store, date: string, sections: Section[], day: s
       return log(`  ${feed.name}: the feed didn't answer (${got?.status ?? "no answer"}): left out`);
     }
     // (the feed's newest of the day, those not read already: read again, it doesn't go further down the list)
-    const items = parseFeed(got.text).filter((i) => !i.at || (i.at >= from && i.at < to)).slice(0, PER_FEED).filter((i) => !have.has(i.link));
+    // (and the day's items naming a followed company, further down too: editorial/companies.ts)
+    const todays = parseFeed(got.text).filter((i) => !i.at || (i.at >= from && i.at < to));
+    const followed = companies(store);
+    const newest = todays.slice(0, PER_FEED);
+    const ofCompanies = todays.filter((i) => !newest.includes(i) && !!companyIn(`${i.title} ${i.summary ?? ""}`, followed)).slice(0, PER_FEED_COMPANIES);
+    const items = [...newest, ...ofCompanies].filter((i) => !have.has(i.link));
     for (const it of items) {
       if (!(await allowed(it.link))) continue;
       const page = await get(it.link);
