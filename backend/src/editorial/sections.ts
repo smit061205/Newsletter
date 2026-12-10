@@ -12,6 +12,7 @@
 //
 // Picks and stories are kept under the sections' own day (store.ts sectionsDay):
 // a rebuild pays for nothing twice.
+import { companies, companyIn } from "./companies.ts";
 import { createHash } from "node:crypto";
 import { profile } from "../profile.ts";
 import { sectionsDay, storyIdOf, type Release, type Store, type Story } from "../store.ts";
@@ -70,11 +71,16 @@ export async function writeSections(store: Store, date: string, printed: Set<str
   const own = store.releases(day);
   const pibReleases = new Map(store.releases(date).filter((r) => r.source === "pib").map((r) => [storyIdOf(r), r]));
   const dayStories = new Map(store.stories(date).map((s) => [s.id, s]));
+  const usedOnDay = new Set(store.stories(date).flatMap((s) => [...(s.mergedFrom ?? []), ...(s.releaseId ? [s.releaseId] : [])]));
+  // (the headlines of the day's stories written from these same feeds: the AI leaves out the same news)
+  const ownIds = new Set(own.map((r) => storyIdOf(r)));
+  const fromHere = store.stories(date).filter((s) => ownIds.has(s.id)).map((s) => s.headline);
   let cost = 0;
   const out: Story[] = [];
   const chosen: { section: Section; stories: (Story | null)[]; picks: SectionPick[] }[] = [];
   await Promise.all(sections.map(async (section) => {
-    const mine = own.filter((r) => r.section === section.id);
+    // (an item already written for the day's own pages -- a followed company's news, 10 Dec -- isn't the page's again)
+    const mine = own.filter((r) => r.section === section.id && !dayStories.has(storyIdOf(r)) && !usedOnDay.has(r.id));
     // (the day's PIB news from the section's ministries, written already, that the day's pages didn't print)
     const ministries = section.ministries ? new RegExp(section.ministries, "i") : null;
     const pib = ministries ? [...pibReleases].filter(([id, r]) => ministries.test(r.ministry ?? "") && dayStories.has(id) && !printed.has(id)) : [];
@@ -83,7 +89,7 @@ export async function writeSections(store: Store, date: string, printed: Set<str
                         ...pib.map(([id]) => ({ id, headline: dayStories.get(id)!.headline, from: "PIB", body: dayStories.get(id)!.bodies.long }))]
       .map((c, k) => ({ id: c.id, line: line(String(k + 1), c.from, c.headline, c.body) }));
     if (!candidates.length) return log(`  ${section.title}: no news for the page`);
-    const got = key ? await pick(store, date, section, candidates.map((c) => c.line), candidates.map((c) => c.id), key, log) : null;
+    const got = key ? await pick(store, date, section, candidates.map((c) => c.line), candidates.map((c) => c.id), key, log, fromHere) : null;
     if (got) cost += got.cost;
     const picks: SectionPick[] = (got?.picks ?? candidates.map((c) => ({ id: c.id, same: [] }))).filter((p) => candidates.some((c) => c.id === p.id)).slice(0, MOST);
     log(`  ${section.title}: ${picks.length} of ${candidates.length} item(s) chosen`);
@@ -149,11 +155,17 @@ export async function writeSections(store: Store, date: string, printed: Set<str
  * `have`: the headlines of the news the paper has already (the day's pages' own, for the outlets' news: editorial/news.ts). */
 export async function pick(store: Store, date: string, section: Section, lines: string[], ids: string[], key: string, log: (s: string) => void,
                            have: string[] = [], most = MOST): Promise<{ picks: SectionPick[]; cost: number } | null> {
-  const cacheKey = `sections4|${date}|${section.id}|${createHash("sha1").update([...ids, ...have, most].join(",")).digest("hex").slice(0, 12)}`;
+  const cacheKey = `sections5|${date}|${section.id}|${createHash("sha1").update([...ids, ...have, most, ...companies(store).map((c) => `${c.id}:${c.level}`)].join(",")).digest("hex").slice(0, 12)}`;
   const cached = store.fitted(cacheKey);
   if (cached) return { picks: JSON.parse(cached.body), cost: 0 };
   const model = env("OPENROUTER_MODEL") ?? DEFAULT_MODEL;
   let cost = 0;
+  // the followed companies' news first (editorial/companies.ts, 10 Dec): the AI told, and its order put right
+  const followed = companies(store);
+  const high = followed.filter((c) => c.level === "high").map((c) => c.name);
+  const followedNote = followed.length ? `News about these companies is important to the paper and goes first, when it is real news: ` +
+    `${high.join(", ")}; and after them: ${followed.filter((c) => c.level !== "high").map((c) => c.name).join(", ")}.` : "";
+  const rankOf = (id: string) => { const c = companyIn(lines[ids.indexOf(id)] ?? "", followed); return c ? (c.level === "high" ? 0 : 1) : 2; };
   // (an empty choice from a full list is the AI's slip, not the day's news: asked once more, 3 Nov)
   for (let attempt = 0; attempt < 2; attempt++) try {
     const res = await openRouter({
@@ -170,6 +182,7 @@ export async function pick(store: Store, date: string, section: Section, lines: 
             `The items are all from the day's own news (${date}): a match, film or season they look ahead to is still the day's news. ` +
             `For each, name the one person it is about for a file photo (a player, an actor, a businessman, a minister), only when the news is plainly about that person; ` +
             `never a company, team, film or subject: a wrong photo is worse than none.` },
+          ...(followedNote ? [{ role: "system", content: followedNote }] : []),
           { role: "user", content: (have.length ? `The paper has this news already: leave out every item that is the same news as one of these.\n${have.map((h) => `- ${h}`).join("\n")}\n\nThe day's items:\n` : "") + lines.join("\n") },
         ],
       }),
@@ -183,7 +196,8 @@ export async function pick(store: Store, date: string, section: Section, lines: 
       .filter((p, i, all) => !!p.id && all.findIndex((q) => q.id === p.id) === i);
     // (an item named as the same news as an earlier pick isn't a pick of its own)
     const seen = new Set<string>();
-    const clean = picks.filter((p) => !seen.has(p.id) && (p.same.forEach((s) => seen.add(s)), seen.add(p.id), true));
+    const clean0 = picks.filter((p) => !seen.has(p.id) && (p.same.forEach((s) => seen.add(s)), seen.add(p.id), true));
+    const clean = clean0.map((p, i) => ({ p, i })).sort((a, b) => rankOf(a.p.id) - rankOf(b.p.id) || a.i - b.i).map((x) => x.p);
     cost += data.usage?.cost ?? 0;
     // (a page wants six or more: a list that gives fewer, asked once more, 3 Nov's sports chose 1 of 64)
     if (clean.length < Math.min(6, ids.length) && attempt === 0) continue;

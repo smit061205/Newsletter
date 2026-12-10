@@ -12,25 +12,35 @@
 // The stories are the day's own (after the official news: priority 4 and 5); their reports stay
 // under the outlets' day (store.ts newsDay), where the layout and the fact check find them.
 import { profile } from "../profile.ts";
-import { newsDay, storyIdOf, type Release, type Store, type Story } from "../store.ts";
+import { newsDay, sectionsDay, storyIdOf, type Release, type Store, type Story } from "../store.ts";
 import { DEFAULT_MODEL, env, rewriteOne } from "./rewrite.ts";
 import { line, OWN_WORDS, pick } from "./sections.ts";
+import { aboutText, companies, companyIn } from "./companies.ts";
 
 /** The most of the outlets' news written in one go. */
 const MOST = 16;
 
 /** Up to `want` of the outlets' news written as the day's stories. `written`: how many; null with no AI key. */
-export async function writeNews(store: Store, date: string, want: number, log: (s: string) => void): Promise<{ written: number; cost: number } | null> {
-  const news = profile.news;
-  if (!news || want <= 0) return { written: 0, cost: 0 };
+export async function writeNews(store: Store, date: string, want: number, log: (s: string) => void,
+                                opts: { companies?: boolean } = {}): Promise<{ written: number; cost: number } | null> {
+  const outlets = profile.news;
+  if (!outlets || want <= 0) return { written: 0, cost: 0 };
+  // (the companies' news chosen as such: real news of theirs -- plans, investments, plants, jobs, results, deals --
+  // not share tips or what a share did in a day)
+  const news = opts.companies ? { ...outlets, id: "companies", title: "વેપાર-ઉદ્યોગ",
+    about: "the news of the big companies of India and Gujarat named in the items: their plans, investments, plants, jobs, results, products and deals, Gujarat's first; real news, never share tips, stock picks, price targets or what a share did in a day" } : outlets;
   const key = env("OPENROUTER_API_KEY");
   if (!key) return null;
   const day = store.stories(date);
   const written = new Set(day.map((s) => s.id));
   // (each item once: one already written, or named the same news as one that was, isn't a candidate)
   const merged = new Set(day.flatMap((s) => s.mergedFrom ?? []));
-  const items = store.releases(newsDay(date)).filter((r) => !written.has(storyIdOf(r)) && !merged.has(r.id));
-  if (!items.length) { log("  the news outlets: nothing new to write"); return { written: 0, cost: 0 }; }
+  // (`companies`: the followed companies' news alone, written every day, not only on a short one: 10 Dec)
+  const followed = companies(store);
+  // (a company's news mostly comes in the business feeds: the 8-page paper's, read under its own day)
+  const pool = opts.companies ? [...store.releases(newsDay(date)), ...store.releases(sectionsDay(date))] : store.releases(newsDay(date));
+  const items = pool.filter((r) => !written.has(storyIdOf(r)) && !merged.has(r.id) && (!opts.companies || !!companyIn(aboutText(r), followed)));
+  if (!items.length) { log(opts.companies ? "  the companies: no new news of theirs" : "  the news outlets: nothing new to write"); return { written: 0, cost: 0 }; }
   const candidates = items.map((r, k) => ({ id: storyIdOf(r), line: line(String(k + 1), r.office, r.headline, r.body) }));
   const have = day.map((s) => s.headline).filter(Boolean);
   // (a very short day wants more than a section page's nine: 28 Nov's pages were a third full)
@@ -58,7 +68,9 @@ export async function writeNews(store: Store, date: string, want: number, log: (
         if (w.story.factCheck) { log(`  ${r.headline.slice(0, 50)}: ${w.story.factCheck}: left out`); return null; }
       }
       // (after the official news: a story the AI ranks higher still follows theirs)
-      return { ...w.story, date, priority: k < 3 ? 4 : 5, page: null, photo: null, photos: [], caption: "",
+      // (a followed company's news higher: a "high" one with the official news, 10 Dec)
+      const co = companyIn(aboutText(report), followed);
+      return { ...w.story, date, priority: co ? (co.level === "high" ? 2 : 3) : k < 3 ? 4 : 5, page: null, photo: null, photos: [], caption: "",
                ...(others.length ? { mergedFrom: [r.id, ...others.map((o) => o.id)] } : {}) };
     } catch (e) {
       log(`  ${r.headline.slice(0, 50)}: couldn't be written (${e instanceof Error ? e.message : e})`);

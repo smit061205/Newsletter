@@ -34,7 +34,7 @@ export type Feed = Section["feeds"][number];
 // ---- polite fetching: one request at a time to a site, robots rules kept
 
 const last = new Map<string, number>();
-async function get(url: string): Promise<{ status: number; text: string } | null> {
+export async function get(url: string): Promise<{ status: number; text: string } | null> {
   const host = new URL(url).host;
   const at = Math.max(Date.now(), (last.get(host) ?? 0) + PAUSE_MS);
   last.set(host, at);
@@ -120,7 +120,7 @@ export function articleText(html: string): string[] {
 }
 
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
-const idOf = (url: string, base = ID_BASE) => {
+export const idOf = (url: string, base = ID_BASE) => {
   let h = 0;
   for (const c of url) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return base + (h % 1_000_000_000);

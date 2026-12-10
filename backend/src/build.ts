@@ -39,6 +39,7 @@ import { wordCount } from "./editorial/quality.ts";
 import { paperArticleStories } from "./editorial/articles.ts";
 import { alwaysPrinted, isAavtikal, newsDay, sectionsDay, storyIdOf, wordForWord, type Progress, type Store, type Story } from "./store.ts";
 import { government, negative } from "./editorial/grim.ts";
+import { aboutText, companies, companyIn } from "./editorial/companies.ts";
 
 type Opts = { log: (s: string) => void; issueNumber?: number; pages?: number; noReview?: boolean;
   /** the page review left to run after the paper is saved (reviewLater): the paper is ready a minute sooner */
@@ -95,6 +96,8 @@ const SHORT_WORDS = 200;
 const SAME_STORY = 0.4;
 /** The fewest words of a story set as the editor's column. */
 export const COLUMN_WORDS = 200;
+/** The Paper screen's "no editor's column tonight" (10 Dec): an edit that leaves out this id. */
+export const NO_COLUMN = "column";
 /** The stories whose photo can print sharp at some width (a photo whose size can't be read: yes). */
 async function sharpPhotos(pool: Story[]): Promise<Set<string>> {
   const ok = await Promise.all(pool.map(async (s) => {
@@ -342,6 +345,14 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     ads = all.filter((a) => samples.use(a.id));
     if (ads.length) log(`no ads booked for ${date}: placed the sample ads`);
   }
+  // (an ad or the birthday card the editor took out of the day's paper, the Paper screen's Remove: 10 Dec;
+  // a copy keeps the ads its own batch gave it)
+  const removed = droppedBy(store.edits(date));
+  if (!opts.copy) {
+    const out = ads.filter((a) => removed.has(`ad-${a.id}`));
+    if (out.length) log(`  ads the editor took out: ${out.map((a) => a.id).join(", ")}`);
+    ads = ads.filter((a) => !removed.has(`ad-${a.id}`));
+  }
   const sectionList = opts.sections ? profile.sections ?? [] : [];
   const total = opts.pages ?? (opts.sections ? opts.sections.base.length + sectionList.length : profile.issue.pages);
   // (the 8-page paper's own pages: their section's title across the top)
@@ -372,7 +383,8 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     if (!opts.sections && (opts.copy ? !!opts.copy.birthday?.length : store.setting("birthdayCard", true))) {
       const card = await birthdayCard(store, titleDateOf(store, date), Math.min(3, total), m, log, opts.copy?.birthday)
         .catch((e: unknown) => { log(`  birthday card left out: ${e instanceof Error ? e.message : e}`); return null; });
-      if (card) ads = [...ads, card];
+      if (card && !opts.copy && removed.has(`ad-${card.id}`)) log("  the birthday card: taken out by the editor");
+      else if (card) ads = [...ads, card];
     }
     // the ads the layout may place go to the foot of their page (layout/ads.ts)
     {
@@ -431,6 +443,20 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
       .sort(byRank);
     // the editorial plan ranks the day's stories (an editor's own rank wins)
     const rankedByEditor = new Set(edits.filter((e) => typeof e.change.priority === "number").map((e) => e.storyId));
+    // a story about a followed company placed higher (editorial/companies.ts, 10 Dec: "put them in priority"):
+    // a "high" one with the official news; never above what the editor ranked himself, or his own words
+    {
+      const followed = companies(store);
+      let n = 0;
+      pool = pool.map((s) => {
+        if (rankedByEditor.has(s.id) || wordForWord(s) || alwaysPrinted(s)) return s;
+        const c = companyIn(aboutText(s), followed);
+        const to = c ? Math.min(s.priority, c.level === "high" ? 2 : 3) : s.priority;
+        if (to !== s.priority) n++;
+        return to !== s.priority ? { ...s, priority: to } : s;
+      });
+      if (n) log(`  ${n} story(ies) about the followed companies placed higher`);
+    }
     // (his own lead: a story he ranked "the lead" himself)
     const ownLead = (s: Story | undefined) => !!s && rankedByEditor.has(s.id) && s.priority === 1;
     // (a story he chose for the front page is his choice too: kept in, never ranked again by the plan, 8 Dec)
@@ -543,10 +569,14 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     const columnTitle = profile.editorial.columnTitle;
     // (copies too, the day's own pick: from 2 Nov they had none, the column being no must; 13 Nov, the
     // developer: "the copy removed tantri sthanethi")
-    if (columnTitle) {
+    // (the Paper screen: no editor's column tonight, or a story taken out of it -- 10 Dec)
+    const notColumn = new Set([...edits.filter((e) => typeof e.change.notColumn === "boolean")
+      .reduce((m, e) => m.set(e.storyId, e.change.notColumn as boolean), new Map<string, boolean>())].filter(([, v]) => v).map(([k]) => k));
+    if (columnTitle && dropped.has(NO_COLUMN)) log("  no editor's column tonight: the editor's choice");
+    if (columnTitle && !dropped.has(NO_COLUMN)) {
       // (never an Aavtikal explainer: the column is the paper's own word on the day's news, Gujarat's first)
       // (never negative news, the government's own first: 10 Dec, the developer; editorial/grim.ts)
-      const fit = pool.filter((s) => !alwaysPrinted(s) && !rankedByEditor.has(s.id) && !isAavtikal(s) && wordCount(s.bodies.long) >= COLUMN_WORDS && !negative(s));
+      const fit = pool.filter((s) => !alwaysPrinted(s) && !rankedByEditor.has(s.id) && !isAavtikal(s) && wordCount(s.bodies.long) >= COLUMN_WORDS && !negative(s) && !notColumn.has(s.id));
       const prefers = profile.editorial.columnPrefers ? new RegExp(profile.editorial.columnPrefers) : null;
       const local = (s: Story) => 2 * Number(government(s)) + Number(!!prefers?.test(`${s.headline} ${s.bodies.long.slice(0, 300)}`));
       columnPicks = fit.sort((a, b) => local(b) - local(a) || Number(!!a.translatedFrom) - Number(!!b.translatedFrom) || Number(!!a.photo) - Number(!!b.photo)
@@ -560,7 +590,8 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     pool = pool.map((s) => (s.id.startsWith("f-") ? { ...s, kicker: "" } : s));
     // the editor's own articles, word for word (editorial/articles.ts): always printed
     if (!opts.copy) {
-      const own = paperArticleStories(date);
+      // (one he took out on the Paper screen stays out: 10 Dec)
+      const own = paperArticleStories(date).filter((s) => !dropped.has(s.id));
       if (own.length) log(`  the editor's own article(s), word for word: ${own.map((s) => s.id).join(", ")}`);
       // (a story that is the same news as one of his own articles: his prints, not it -- 18 Nov, he typed
       // his seven Telegram news in as his own articles and each printed twice)
@@ -749,7 +780,8 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
         return now && !now.factCheck ? { ...x, headline: now.headline, deck: now.deck, bodies: now.bodies, factCheck: undefined } : x;
       });
       const pageOf = new Map(sectionList.map((x, k) => [x.id, n + 1 + k]));
-      const own = sx.stories.filter((x) => pageOf.has(x.section ?? "")).map((x) => ({ ...x, photos: x.photos ?? (x.photo ? [x.photo] : []) }));
+      // (a story the editor took out of the 8-page paper stays out: 10 Dec)
+      const own = sx.stories.filter((x) => pageOf.has(x.section ?? "") && !dropped.has(x.id)).map((x) => ({ ...x, photos: x.photos ?? (x.photo ? [x.photo] : []) }));
       pool = [...last.map((x) => ({ ...x, photos: x.photos ?? [] })), ...own] as typeof pool;
       fixedPage = new Map([...last.map((x) => [x.id, n] as const), ...own.map((x) => [x.id, pageOf.get(x.section!)!] as const)]);
       keep = new Map(sx.base.slice(0, n - 1).flatMap((p, i) => (p ? [[i + 1, p] as const] : [])));

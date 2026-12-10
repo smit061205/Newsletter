@@ -55,6 +55,44 @@ export async function issuesRoutes(c: Ctx) {
       if (!eight?.json || !existsSync(outFile(eight.json))) return send(res, 404, { error: `no 8-page paper for CorelDRAW for ${date}: make the paper again` });
       return sendEditable(res, JSON.parse(await readFile(outFile(eight.json), "utf8")));
     }
+    if (req.method === "GET" && parts[3] === "items") {
+      // what's on each page, to take out (and what was taken out, to bring back): stories, the editor's own
+      // articles, ads, the birthday card, the editor's column (the Paper screen, 10 Dec: "i should have full power")
+      const eightOne = url.searchParams.get("eight") === "1";
+      const got = store.latestIssue(date);
+      if (!got) return send(res, 404, { error: `no issue built for ${date}` });
+      const e8 = store.setting<{ json?: string } | null>(`eightPages|${date}`, null);
+      const issue = eightOne && e8?.json && existsSync(outFile(e8.json))
+        ? JSON.parse(await readFile(outFile(e8.json), "utf8")) as typeof got.issue : got.issue;
+      const { sectionsDay } = await import("../store.ts");
+      const { paperArticleStories } = await import("../editorial/articles.ts");
+      const { droppedBy } = await import("../layout/stories.ts");
+      const { NO_COLUMN } = await import("../build.ts");
+      const stories = new Map([...store.stories(date), ...store.stories(sectionsDay(date)), ...paperArticleStories(date)].map((x) => [x.id, x]));
+      const ads = new Map(store.ads(date).map((a) => [`ad-${a.id}`, a]));
+      const column = issue.pages.flatMap((p) => p.elements).find((e) => e.id.endsWith("-k-ribbon"))?.articleId;
+      type Item = { id: string; kind: "story" | "article" | "column" | "ad" | "card"; label: string; image?: string };
+      const itemOf = (id: string): Item | null => {
+        if (id.startsWith("ad-bday-")) return { id, kind: "card", label: "" };
+        const ad = ads.get(id);
+        if (ad) return { id, kind: "ad", label: ad.id.replace(/^ad-/, "").replace(/-[a-z0-9]{6,}$/, "").replace(/-/g, " "), image: ad.url };
+        const st = stories.get(id);
+        if (st) return { id, kind: id === column ? "column" : id.startsWith("z-paper-") ? "article" : "story", label: st.headline };
+        return null;
+      };
+      const pages = issue.pages.map((p) => {
+        const seen = new Set<string>();
+        const items: Item[] = [];
+        for (const e of p.elements) if (e.articleId && !seen.has(e.articleId)) { seen.add(e.articleId); const it = itemOf(e.articleId); if (it) items.push(it); }
+        return { number: p.number, items };
+      });
+      const edits = store.edits(date);
+      const removed = [...droppedBy(edits)].filter((id) => id !== NO_COLUMN).map((id) => itemOf(id) ?? (id.startsWith("ad-") ? { id, kind: "ad" as const, label: id.replace(/^ad-(ad-)?/, "") } : null))
+        .filter((x): x is Item => !!x);
+      const outOfColumn = [...edits.filter((e) => typeof e.change.notColumn === "boolean").reduce((m, e) => m.set(e.storyId, e.change.notColumn as boolean), new Map<string, boolean>())]
+        .filter(([, v]) => v).map(([id]) => ({ id, label: stories.get(id)?.headline ?? id }));
+      return send(res, 200, { pages, removed, outOfColumn, noColumn: droppedBy(edits).has(NO_COLUMN) });
+    }
     if (req.method === "GET" && parts[3] === "pages8") {
       // the 8-page paper's pages: their sizes, or (pages8/<n>.png) one as a picture (export/eight-images.ts)
       const eight = store.setting<{ json?: string } | null>(`eightPages|${date}`, null);
