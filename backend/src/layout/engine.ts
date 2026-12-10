@@ -84,7 +84,7 @@ interface Sized { story: Story; min: number; mid: number; max: number }
 
 /** News the editor sent the paper's Telegram bot, and a copy's fixed article:
  * always printed (26 Oct, the editor's wish): never the story held back while another can be. */
-const sent = (s: Sized) => alwaysPrinted(s.story) || !!s.story.editorsColumn;
+const sent = (s: Sized) => alwaysPrinted(s.story) || !!s.story.editorsColumn || !!s.story.keep;
 /** A story with one length only: a customer's article not shortened (shorten.ts). */
 const rigid = (s: Sized) => wordForWord(s.story) && !s.story.cuts?.bodies.length;
 /** the story to hold back first: not one he sent, then the least important, then one with no photo */

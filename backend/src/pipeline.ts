@@ -18,7 +18,8 @@ import type { EnginePage } from "./layout/engine.ts";
 import { sectionsDay, type Job, type JobStep, type Progress, type StepName, type Store } from "./store.ts";
 
 /** The most stories of the followed companies' news written in a day (editorial/companies.ts). */
-const COMPANY_STORIES = 4;
+/** The followed companies' stories written a day at most (11 Dec: "cover all the companies"; a safety limit, not a target). */
+const COMPANY_STORIES = 25;
 export const STEPS: StepName[] = ["fetch", "rewrite", "topup", "fill", "build", "sections"];
 
 /** The day's paper as last laid out here: the 8-page paper's first pages (step "sections"). */

@@ -12,7 +12,7 @@
 //
 // Picks and stories are kept under the sections' own day (store.ts sectionsDay):
 // a rebuild pays for nothing twice.
-import { companies, companyIn } from "./companies.ts";
+import { aboutText, companies, companyIn } from "./companies.ts";
 import { createHash } from "node:crypto";
 import { profile } from "../profile.ts";
 import { sectionsDay, storyIdOf, type Release, type Store, type Story } from "../store.ts";
@@ -81,25 +81,38 @@ export async function writeSections(store: Store, date: string, printed: Set<str
   let cost = 0;
   const out: Story[] = [];
   const chosen: { section: Section; stories: (Story | null)[]; picks: SectionPick[] }[] = [];
+  // the followed companies' news written for the day's pages that they had no room for: the business page's,
+  // first (11 Dec: "we need to cover all the companies"), the "high" ones before the others
+  const followed = companies(store);
+  const businessId = sections.find((x) => x.id === "finance")?.id ?? sections[0]?.id;
+  const companyHeld = [...dayStories.values()].filter((s) => !printed.has(s.id) && !s.editorsColumn && !pibReleases.has(s.id) && !!companyIn(aboutText(s), followed))
+    .sort((a, b) => Number(companyIn(aboutText(b), followed)!.level === "high") - Number(companyIn(aboutText(a), followed)!.level === "high"));
+  const heldIds = new Set(companyHeld.map((s) => s.id));
   await Promise.all(sections.map(async (section) => {
     // (an item already written for the day's own pages -- a followed company's news, 10 Dec -- isn't the page's again)
-    const mine = own.filter((r) => r.section === section.id && !usedOnDay.has(storyIdOf(r)) && !usedOnDay.has(r.id));
+    const mine = own.filter((r) => r.section === section.id && !usedOnDay.has(storyIdOf(r)) && !usedOnDay.has(r.id) && !heldIds.has(storyIdOf(r)));
+    const held = section.id === businessId ? companyHeld : [];
     // (the day's PIB news from the section's ministries, written already, that the day's pages didn't print)
     const ministries = section.ministries ? new RegExp(section.ministries, "i") : null;
     const pib = ministries ? [...pibReleases].filter(([id, r]) => ministries.test(r.ministry ?? "") && dayStories.has(id) && !printed.has(id)) : [];
     // (each item numbered for the AI: it dropped the letter from ids like "s8246043990", 3 Nov's sports chose 1 of 64)
-    const candidates = [...mine.map((r) => ({ id: storyIdOf(r), headline: r.headline, from: r.office, body: r.body })),
+    const candidates = [...held.map((s) => ({ id: s.id, headline: s.headline, from: "the paper", body: s.bodies.long })),
+                        ...mine.map((r) => ({ id: storyIdOf(r), headline: r.headline, from: r.office, body: r.body })),
                         ...pib.map(([id]) => ({ id, headline: dayStories.get(id)!.headline, from: "PIB", body: dayStories.get(id)!.bodies.long }))]
       .map((c, k) => ({ id: c.id, line: line(String(k + 1), c.from, c.headline, c.body) }));
     if (!candidates.length) return log(`  ${section.title}: no news for the page`);
-    const got = key ? await pick(store, date, section, candidates.map((c) => c.line), candidates.map((c) => c.id), key, log, fromHere) : null;
+    // (the held company news, every one of it, unless it's the same news as the paper printed: the day's printed company news named too)
+    const brief = held.length ? { ...section, about: `${section.about}. The items from "the paper" are the followed companies' news the paper wrote today: choose every one of them first, ` +
+      `except one that is the same news as one the paper has already` } : section;
+    const printedCompany = held.length ? onPages.filter((s) => !!companyIn(aboutText(s), followed)).map((s) => s.headline) : [];
+    const got = key ? await pick(store, date, brief, candidates.map((c) => c.line), candidates.map((c) => c.id), key, log, [...fromHere, ...printedCompany]) : null;
     if (got) cost += got.cost;
     const picks: SectionPick[] = (got?.picks ?? candidates.map((c) => ({ id: c.id, same: [] }))).filter((p) => candidates.some((c) => c.id === p.id)).slice(0, MOST);
     log(`  ${section.title}: ${picks.length} of ${candidates.length} item(s) chosen`);
     const stories = await Promise.all(picks.map(async (p, k): Promise<Story | null> => {
       const priority = k === 0 ? 1 : k < 3 ? 2 : k < 6 ? 3 : 4;
       const pibStory = dayStories.get(p.id);
-      if (pibStory && pibReleases.has(p.id)) return { ...pibStory, priority, section: section.id };
+      if (pibStory && (pibReleases.has(p.id) || heldIds.has(p.id))) return { ...pibStory, priority, section: section.id };
       const r = mine.find((x) => storyIdOf(x) === p.id);
       if (!r) return null;
       // (written already, from the same reports: kept)
