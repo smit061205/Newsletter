@@ -327,6 +327,15 @@ async function step(store: Store, date: string, name: StepName, say: (s: string)
           if (stopping) throw e;
           say(`  the companies' news couldn't be written (${e instanceof Error ? e.message : e})`);
         }
+        // their logos, for their stories without a photo (ingest/logos.ts, 12 Dec): looked for once a company
+        if (store.setting("companyLogos", true)) try {
+          const { findLogos } = await import("./ingest/logos.ts");
+          const n = await timed("the companies' logos", () => findLogos(store, store.stories(date), say));
+          if (n) say(`the companies' logos: ${n} found`);
+        } catch (e) {
+          if (stopping) throw e;
+          say(`  the companies' logos couldn't be looked for (${e instanceof Error ? e.message : e})`);
+        }
       }
       for (let round = 0; round < 4; round++) {
         const ctx = await fillContext(store, date);
@@ -471,6 +480,11 @@ async function step(store: Store, date: string, name: StepName, say: (s: string)
         const printed = new Set(base.pages.flatMap((p) => p?.placed.map((x) => x.module.story.id) ?? []));
         const { writeSections } = await import("./editorial/sections.ts");
         let w = await timed("the 8-page paper's stories", () => writeSections(store, date, printed, say));
+        // (the logos of the companies its own pages are about, too: ingest/logos.ts)
+        if (store.setting("companyLogos", true)) {
+          const { findLogos } = await import("./ingest/logos.ts");
+          await findLogos(store, w.stories, say).catch(() => 0);
+        }
         const pdfPath = path.join(OUT_DIR, `${profile.id}-${date}-8.pdf`);
         const lay = (round: number) => timed(`laying out the 8 pages${round ? ` again ${round}` : ""}`,
           () => buildIssue(store, date, { log: say, progress, reviewLater: true, sections: { base: base.pages, stories: w.stories, pdfPath } }));

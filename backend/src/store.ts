@@ -105,6 +105,8 @@ export interface Story {
   editorsColumn?: boolean;
   /** a followed company's news the day's pages keep in, never held for room (build.ts, 11 Dec: "we need to cover all the companies") */
   keep?: boolean;
+  /** its picture is its company's logo (build.ts, 12 Dec), never kept on the story */
+  logo?: boolean;
   /** Translated from another language (its code, e.g. "hi"): the editor checks it against the original. */
   translatedFrom?: string;
   /** the 8-page paper's section page it's for (profile sections), the day's paper's stories have none */
