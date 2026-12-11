@@ -19,7 +19,18 @@ const clean = (x: unknown): Company | null => {
 export async function companyRoutes(c: Ctx) {
   const { store, req, res, parts } = c;
   if (parts[0] !== "api" || parts[1] !== "companies") return false;
-  if (req.method === "GET") return send(res, 200, { companies: companies(store), own: !!store.setting("companies", null), limits: companyLimits(store) });
+  if (req.method === "GET") {
+    // (the logos found so far, by company, and whether they print: ingest/logos.ts, 12 Dec)
+    const { keptLogo } = await import("../ingest/logos.ts");
+    const list = companies(store);
+    const logos = Object.fromEntries(list.flatMap((x) => { const l = keptLogo(store, x); return l ? [[x.id, l.url]] : []; }));
+    return send(res, 200, { companies: list, own: !!store.setting("companies", null), limits: companyLimits(store), logos, logosOn: store.setting("companyLogos", true) });
+  }
+  if (req.method === "POST" && parts[2] === "logos") {
+    const body = (await readJson(req)) as { on?: unknown };
+    store.putSetting("companyLogos", body.on !== false);
+    return send(res, 200, { logosOn: store.setting("companyLogos", true) });
+  }
   // how much of their news: the stories a day and those the 4-page paper always prints (kept within bounds: companyLimits)
   if (req.method === "POST" && parts[2] === "limits") {
     const body = (await readJson(req)) as { perDay?: unknown; kept?: unknown };

@@ -3,7 +3,7 @@
 // power to change that also"): the companies the paper follows, their news written every day and placed higher
 // (backend editorial/companies.ts). Each "high" or "normal", other names it's written by, and its own news page.
 import { useEffect, useMemo, useState } from "react";
-import { call } from "../api";
+import { call, media } from "../api";
 import { TopBar } from "../Shell";
 import s from "../newsroom.module.css";
 import { num } from "../ui/format";
@@ -11,7 +11,7 @@ import { Button, Icon, Note, useApp } from "../ui/kit";
 
 interface Company { id: string; gu: string; name: string; also?: string[]; level: "high" | "normal"; site?: string; /** the other names as typed */ alsoText?: string }
 interface Limits { perDay: number; kept: number }
-interface Book { companies: Company[]; own: boolean; limits?: Limits }
+interface Book { companies: Company[]; own: boolean; limits?: Limits; logos?: Record<string, string>; logosOn?: boolean }
 const withText = (l: Company[]) => l.map((c) => ({ ...c, alsoText: (c.also ?? []).join(", ") }));
 
 export default function Companies() {
@@ -24,9 +24,17 @@ export default function Companies() {
   // how much of their news (11 Dec: "give me power for setting custom news number limit"), saved apart from the list
   const [limits, setLimits] = useState<{ perDay: string; kept: string } | null>(null);
   const [limitsChanged, setLimitsChanged] = useState(false);
+  // the companies' logos (12 Dec): shown as found, printed with their news when it has no photo, unless switched off
+  const [logos, setLogos] = useState<Record<string, string>>({});
+  const [logosOn, setLogosOn] = useState(true);
+  const switchLogos = async (on: boolean) => {
+    setLogosOn(on);
+    try { const b = await call<{ logosOn: boolean }>("/api/companies/logos", { json: { on } }); setLogosOn(b.logosOn); toast(t(b.logosOn ? "co.logosOnSaved" : "co.logosOffSaved")); }
+    catch (e) { setError((e as Error).message); setLogosOn(!on); }
+  };
   const showLimits = (l: Limits) => { setLimits({ perDay: String(l.perDay), kept: String(l.kept) }); setLimitsChanged(false); };
 
-  useEffect(() => { call<Book>("/api/companies").then((b) => { setList(withText(b.companies)); if (b.limits) showLimits(b.limits); }).catch((e) => setError(e.message)); }, []);
+  useEffect(() => { call<Book>("/api/companies").then((b) => { setList(withText(b.companies)); if (b.limits) showLimits(b.limits); setLogos(b.logos ?? {}); setLogosOn(b.logosOn !== false); }).catch((e) => setError(e.message)); }, []);
   const setLimit = (k: "perDay" | "kept", v: string) => { setLimits((l) => ({ ...l!, [k]: v.replace(/[^0-9૦-૯]/g, "").replace(/[૦-૯]/g, (d) => String(d.charCodeAt(0) - 0x0ae6)) })); setLimitsChanged(true); };
   const saveLimits = async () => {
     setError("");
@@ -73,6 +81,11 @@ export default function Companies() {
             <Button kind="primary" icon={Icon.check()} onClick={saveLimits} disabled={!limitsChanged}>{t("co.save")}</Button>
           </div>
           <p className={s.faint} style={{ margin: 0 }}>{t("co.limitsNote")}</p>
+          <label className={s.row} style={{ gap: 8, cursor: "pointer" }}>
+            <input type="checkbox" checked={logosOn} onChange={(e) => switchLogos(e.target.checked)} />
+            <span>{t("co.logos")}</span>
+          </label>
+          <p className={s.faint} style={{ margin: 0 }}>{t("co.logosNote")}</p>
         </div>
       )}
       <div className={s.card}>
@@ -96,6 +109,7 @@ export default function Companies() {
               <label className={s.field}><span className={s.label}>{t("co.site")}</span>
                 <input className={s.input} placeholder="https://" value={c.site ?? ""} onChange={(e) => set(c.id, { site: e.target.value })} /></label>
               <div className={s.row} style={{ gridColumn: "1 / -1", justifyContent: "space-between" }}>
+                {logos[c.id] ? <img src={media(logos[c.id])} alt="" style={{ height: 32, border: "1px solid var(--line, #ddd)", borderRadius: 4 }} /> : <span className={s.faint}>{t("co.noLogo")}</span>}
                 <div className={s.segmented} role="group" aria-label={t("co.level")}>
                   <button aria-pressed={c.level === "high"} onClick={() => set(c.id, { level: "high" })}>{t("co.high")}</button>
                   <button aria-pressed={c.level === "normal"} onClick={() => set(c.id, { level: "normal" })}>{t("co.normal")}</button>
