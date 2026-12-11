@@ -222,7 +222,7 @@ function testsOf(list: Company[]) {
   if (got) return got;
   const tests = list.map((c) => {
     const names = [c.name, c.gu, ...(c.also ?? [])].map((n) => n.trim()).filter((n) => n.length >= 2);
-    const parts = names.map((n) => /[A-Za-z]/.test(n) ? `(?<![A-Za-z])${escape(n)}(?![A-Za-z])` : `(?<![\\u0A80-\\u0AFF])${escape(n)}`);
+    const parts = names.map((n) => /[A-Za-z]/.test(n) ? `(?<![A-Za-z])${escape(n)}(?![A-Za-z])` : `(?<![\\u0A80-\\u0AFF])${escape(n)}(?![\\u0ACD])`);
     return { re: new RegExp(parts.join("|"), "u"), of: new Map([[c.id, c]]) };
   });
   cache.set(list, tests);

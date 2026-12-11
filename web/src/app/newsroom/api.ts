@@ -46,6 +46,8 @@ export interface StoryRow {
   bodies: { long: string; medium: string; short: string }; priority: number; photo: string | null; photos?: string[];
   caption: string; source: string; model: string; factCheck?: string; translatedFrom?: string; mergedFrom?: number[];
   dropped: boolean; edited: boolean; page: number | null; cols: number | null; fullWidth?: boolean; front?: boolean;
+  /** the followed company it's about (the Companies screen), and its page in the 8-page paper's own pages (5 to 8) */
+  company?: string | null; page8?: number | null;
 }
 export type AdPlace = "left" | "middle" | "right";
 /** Where on its page an ad goes: its first column (0 = left) and its top, in cm under the top of the news. */
