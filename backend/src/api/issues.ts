@@ -227,9 +227,23 @@ export async function issuesRoutes(c: Ctx) {
         return p ? { ...s, headline: p.headline, deck: p.deck, bodies: { long: p.body, medium: p.body, short: p.body } } : s;
       }), sister.ownEdits(date).filter(textEdit));
     }
+    // the followed company each is about, and its page in the 8-page paper's own pages (the Stories screen's
+    // "Companies", 11 Dec: "give separate option for news that got on paper through companies")
+    const { aboutText, companies, companyIn } = await import("../editorial/companies.ts");
+    const followed = companies(store);
+    const onEight = new Map<string, number>();
+    const eight = store.setting<{ json?: string } | null>(`eightPages|${date}`, null);
+    if (!sister && eight?.json && existsSync(outFile(eight.json))) {
+      try {
+        const issue = JSON.parse(await readFile(outFile(eight.json), "utf8")) as { pages: { number: number; elements: { articleId?: string }[] }[] };
+        for (const pg of issue.pages) for (const e of pg.elements) if (e.articleId && !onEight.has(e.articleId)) onEight.set(e.articleId, pg.number);
+      } catch { /* (an unreadable file: no 8-page pages shown) */ }
+    }
     return send(res, 200, stories.map((s) => ({
       ...s, dropped: dropped.has(s.id), edited: edits.some((e) => e.storyId === s.id),
       page: where.get(s.id)?.page ?? null, cols: where.get(s.id)?.cols ?? null,
+      company: companyIn(aboutText(s), followed)?.name ?? null,
+      page8: onEight.get(s.id) ?? null,
     })));
   }
   if (req.method === "GET" && parts[0] === "api" && parts[1] === "export" && parts[2]?.endsWith(".svg")) {

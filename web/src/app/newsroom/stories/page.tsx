@@ -11,7 +11,7 @@ import { Badge, Button, Empty, Icon, Note, Skeleton, useApp } from "../ui/kit";
 import { StoryPanel } from "../ui/StoryPanel";
 import { OwnArticles } from "./OwnArticles";
 
-type Filter = "all" | "placed" | "out";
+type Filter = "all" | "placed" | "out" | "companies";
 
 export default function Stories() {
   const { t, lang, date, toast } = useApp();
@@ -38,7 +38,7 @@ export default function Stories() {
   useEffect(() => { setStories(null); setReleases(null); load(); }, [load]);
 
   const shown = useMemo(() => (stories ?? [])
-    .filter((x) => filter === "all" || (filter === "placed" ? !!x.page && !x.dropped : x.dropped))
+    .filter((x) => filter === "all" || (filter === "companies" ? !!x.company : filter === "placed" ? !!x.page && !x.dropped : x.dropped))
     .filter((x) => !q || `${x.headline} ${x.deck}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => Number(a.dropped) - Number(b.dropped) || (a.page ?? 9) - (b.page ?? 9) || a.priority - b.priority), [stories, filter, q]);
 
@@ -61,13 +61,20 @@ export default function Stories() {
         {tab === "stories" && (
           <div className={s.row}>
             <div className={s.segmented}>
-              {(["all", "placed", "out"] as Filter[]).map((f) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{t(`stories.filter.${f}`)}</button>)}
+              {(["all", "placed", "out", "companies"] as Filter[]).map((f) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{t(`stories.filter.${f}`)}</button>)}
             </div>
             <input className={s.input} style={{ width: 200 }} placeholder={t("stories.search")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("stories.search")} />
           </div>
         )}
       </div>
       {error && <Note tone="bad">{error}</Note>}
+      {tab === "stories" && filter === "companies" && stories && (() => {
+        // (how many of the companies' news printed: the 4-page paper, and the 8-page paper's own pages)
+        const all = stories.filter((x) => !!x.company);
+        const four = all.filter((x) => !!x.page && !x.dropped).length;
+        const eight = all.filter((x) => !x.page && !!x.page8 && !x.dropped).length;
+        return <Note>{t("stories.companies.count", { n: num(lang, all.length), four: num(lang, four), eight: num(lang, eight) })}</Note>;
+      })()}
 
       {tab === "stories" ? (
         <section className={s.card}>
@@ -80,7 +87,9 @@ export default function Stories() {
                     <span className={s.listTitle}>{x.headline}</span>
                     <span className={s.listMeta}>{x.deck}</span>
                     <span className={s.listBadges}>
-                      {x.dropped ? <Badge tone="bad">{t("badge.out")}</Badge> : x.page ? <Badge tone="good">{t("badge.page", { n: num(lang, x.page) })}</Badge> : <Badge>{t("badge.notPlaced")}</Badge>}
+                      {x.dropped ? <Badge tone="bad">{t("badge.out")}</Badge> : x.page ? <Badge tone="good">{t("badge.page", { n: num(lang, x.page) })}</Badge>
+                        : x.page8 ? <Badge tone="good">{t("badge.page8", { n: num(lang, x.page8) })}</Badge> : <Badge>{t("badge.notPlaced")}</Badge>}
+                      {x.company && <Badge tone="accent">{x.company}</Badge>}
                       {x.translatedFrom && <Badge tone="accent">{t(x.translatedFrom === "en" ? "badge.english" : "badge.hindi")}</Badge>}
                       {(x.mergedFrom?.length ?? 0) > 1 && <Badge tone="accent">{t("badge.roundup", { n: num(lang, x.mergedFrom!.length) })}</Badge>}
                       {x.id.startsWith("f-") && <Badge>{t("badge.feature")}</Badge>}
