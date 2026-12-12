@@ -24,7 +24,8 @@ export async function companyRoutes(c: Ctx) {
     const { keptLogo } = await import("../ingest/logos.ts");
     const list = companies(store);
     const logos = Object.fromEntries(list.flatMap((x) => { const l = keptLogo(store, x); return l ? [[x.id, l.url]] : []; }));
-    return send(res, 200, { companies: list, own: !!store.setting("companies", null), limits: companyLimits(store), logos, logosOn: store.setting("companyLogos", true) });
+    const ownLogos = list.filter((x) => keptLogo(store, x)?.own).map((x) => x.id);
+    return send(res, 200, { companies: list, own: !!store.setting("companies", null), limits: companyLimits(store), logos, ownLogos, logosOn: store.setting("companyLogos", true) });
   }
   if (req.method === "POST" && parts[2] === "logos") {
     const body = (await readJson(req)) as { on?: unknown };
@@ -32,6 +33,22 @@ export async function companyRoutes(c: Ctx) {
     return send(res, 200, { logosOn: store.setting("companyLogos", true) });
   }
   // how much of their news: the stories a day and those the 4-page paper always prints (kept within bounds: companyLimits)
+  // the editor's own logo for a company (12 Dec), or taken out
+  if (parts[2] && parts[3] === "logo") {
+    const id = decodeURIComponent(parts[2]);
+    if (!companies(store).some((x) => x.id === id)) return send(res, 404, { error: "no such company" });
+    const { setOwnLogo, clearOwnLogo, keptLogo } = await import("../ingest/logos.ts");
+    const now = () => { const x = companies(store).find((y) => y.id === id)!; return { url: keptLogo(store, x)?.url ?? null, own: !!keptLogo(store, x)?.own }; };
+    if (req.method === "DELETE") { clearOwnLogo(store, id); return send(res, 200, now()); }
+    if (req.method === "POST") {
+      const body = (await readJson(req)) as { base64?: string };
+      const bytes = body.base64 ? Buffer.from(body.base64.replace(/^data:[^,]*,/, ""), "base64") : null;
+      const isImage = !!bytes && ((bytes[0] === 0xff && bytes[1] === 0xd8) || (bytes[0] === 0x89 && bytes[1] === 0x50));
+      if (!bytes || !isImage) return send(res, 400, { error: "the logo is a JPEG or PNG" });
+      try { await setOwnLogo(store, id, new Uint8Array(bytes)); return send(res, 200, now()); }
+      catch (e) { return send(res, 400, { error: e instanceof Error ? e.message : String(e) }); }
+    }
+  }
   if (req.method === "POST" && parts[2] === "limits") {
     const body = (await readJson(req)) as { perDay?: unknown; kept?: unknown };
     store.putSetting("companyLimits", { perDay: Number(body.perDay), kept: Number(body.kept) });
