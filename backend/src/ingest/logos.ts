@@ -13,6 +13,9 @@
 // Read only where Wikimedia's robots rules allow programs: the article search and the article from Wikimedia's API
 // site, the licence from the logo's own page on Commons (as ingest/commons.ts). Never Wikidata's lookups, closed to
 // programs. Each company looked up once and kept; one not found is asked again after a week.
+//
+// The editor may give a company's logo himself on the Companies screen (12 Dec): his wins over Wikipedia's, and
+// prints without a credit line.
 import { mkdir, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -23,7 +26,7 @@ import { API, bare, get } from "./commons.ts";
 import { decodeEntities, imageSize } from "./pib.ts";
 import { allowed } from "./sections.ts";
 
-export interface Logo { url: string; licence: string; author: string }
+export interface Logo { url: string; licence: string; author: string; own?: boolean }
 interface Kept { logo: Logo | null; why: string; at: string }
 
 const WIDE = 500;
@@ -33,11 +36,29 @@ const FREE = /^(public domain|pd\b|cc0|cc[- ]by(-sa)?[- ]\d|godl)/i;
 const COMPANY = /compan|corporat|conglomerat|bank|manufactur|business|brand|cooperative|co-operative|dairy|firm|airline|maker|producer|provider|insurer|retailer|refin|enterprise|group|industr|limited|ltd|operator|chain|platform|utility|public sector/i;
 const plain = (html: string) => decodeEntities(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 const keyOf = (c: Company) => `logo1|${c.id}`;
+const ownKey = (id: string) => `logo0|${id}`;
 
-/** A company's logo as found and kept: null when it has none (or not yet looked for). */
+/** A company's logo: the editor's own first, else the one found and kept; null when it has none (or not yet looked for). */
 export function keptLogo(store: Pick<Store, "setting">, c: Company): Logo | null {
-  return store.setting<Kept | null>(keyOf(c), null)?.logo ?? null;
+  return store.setting<Logo | null>(ownKey(c.id), null) ?? store.setting<Kept | null>(keyOf(c), null)?.logo ?? null;
 }
+
+/** The editor's own logo for a company (a JPEG or PNG), set on the white strip like the others. */
+export async function setOwnLogo(store: Store, id: string, raw: Uint8Array): Promise<Logo> {
+  const size = imageSize(raw);
+  if (!size) throw new Error("the logo is a JPEG or PNG");
+  const bytes = await onStrip(raw, true);
+  const dir = path.join(MEDIA_DIR, "logos");
+  await mkdir(dir, { recursive: true });
+  const out = `own-${id.replace(/[^a-z0-9-]/gi, "")}-${createHash("sha1").update(raw).digest("hex").slice(0, 8)}.png`;
+  await writeFile(path.join(dir, out), bytes);
+  const logo: Logo = { url: `/media/logos/${out}`, licence: "", author: "", own: true };
+  store.putSetting(ownKey(id), logo);
+  return logo;
+}
+
+/** The editor's own logo taken out (Wikipedia's, if found, prints again). */
+export function clearOwnLogo(store: Store, id: string) { store.putSetting(ownKey(id), null); }
 
 /** The logos of the followed companies the stories are about, looked for the first time (or again after a week). */
 export async function findLogos(store: Store, stories: Pick<Story, "headline" | "deck" | "bodies">[], log: (s: string) => void): Promise<number> {
@@ -46,6 +67,7 @@ export async function findLogos(store: Store, stories: Pick<Story, "headline" | 
   for (const s of stories) { const c = companyIn(aboutText(s), list); if (c) wanted.set(c.id, c); }
   let found = 0;
   for (const c of wanted.values()) {
+    if (store.setting<Logo | null>(ownKey(c.id), null)) continue; // (the editor gave it)
     const had = store.setting<Kept | null>(keyOf(c), null);
     if (had && (had.logo || Date.now() - Date.parse(had.at) < AGAIN_DAYS * 86_400_000)) continue;
     const got = await find(c).catch((e: unknown) => ({ logo: null, why: `couldn't be looked for (${e instanceof Error ? e.message : e})` }));
@@ -107,7 +129,7 @@ async function find(c: Company): Promise<{ logo: Logo | null; why: string }> {
 }
 
 /** The logo in the middle of a white strip 600 x 200 pixels (the engine's own browser draws it: browser.ts). */
-async function onStrip(logo: Uint8Array): Promise<Uint8Array> {
+async function onStrip(logo: Uint8Array, fill = false): Promise<Uint8Array> {
   const { acquireBrowser, releaseBrowser } = await import("../browser.ts");
   const browser = await acquireBrowser();
   try {
@@ -116,7 +138,10 @@ async function onStrip(logo: Uint8Array): Promise<Uint8Array> {
       const page = await context.newPage();
       const type = logo[0] === 0x89 ? "image/png" : "image/jpeg";
       await page.setContent(`<body style="margin:0;background:#fff"><div style="width:${STRIP.width}px;height:${STRIP.height}px;display:flex;align-items:center;justify-content:center">` +
-        `<img src="data:${type};base64,${Buffer.from(logo).toString("base64")}" style="max-width:${STRIP.width * 0.9}px;max-height:${STRIP.height * 0.85}px"></div></body>`);
+        `<img src="data:${type};base64,${Buffer.from(logo).toString("base64")}" style="${fill
+          // (the editor's: as big as fits, whatever size he gave)
+          ? `width:${STRIP.width * 0.9}px;height:${STRIP.height * 0.85}px;object-fit:contain`
+          : `max-width:${STRIP.width * 0.9}px;max-height:${STRIP.height * 0.85}px`}"></div></body>`);
       await page.locator("img").evaluate((i: HTMLImageElement) => i.decode());
       return new Uint8Array(await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: STRIP.width, height: STRIP.height } }));
     } finally { await context.close(); }

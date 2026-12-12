@@ -837,7 +837,7 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
         if (!c || !logo) continue;
         shown.add(c.id);
         // (the credit its licence asks for, under it; a free one, none)
-        const credit = logo.author || !/^(public domain|pd\b|cc0|godl)/i.test(logo.licence) ? `${LOGO_CREDIT}${await creditOf(store, { url: logo.url, author: logo.author, licence: logo.licence })}` : "";
+        const credit = !logo.own && (logo.author || !/^(public domain|pd\b|cc0|godl)/i.test(logo.licence)) ? `${LOGO_CREDIT}${await creditOf(store, { url: logo.url, author: logo.author, licence: logo.licence })}` : "";
         pool[i] = { ...s, photo: logo.url, photos: [logo.url], caption: credit, logo: true };
         n++;
       }

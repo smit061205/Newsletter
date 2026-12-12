@@ -11,7 +11,7 @@ import { Button, Icon, Note, useApp } from "../ui/kit";
 
 interface Company { id: string; gu: string; name: string; also?: string[]; level: "high" | "normal"; site?: string; /** the other names as typed */ alsoText?: string }
 interface Limits { perDay: number; kept: number }
-interface Book { companies: Company[]; own: boolean; limits?: Limits; logos?: Record<string, string>; logosOn?: boolean }
+interface Book { companies: Company[]; own: boolean; limits?: Limits; logos?: Record<string, string>; ownLogos?: string[]; logosOn?: boolean }
 const withText = (l: Company[]) => l.map((c) => ({ ...c, alsoText: (c.also ?? []).join(", ") }));
 
 export default function Companies() {
@@ -27,6 +27,25 @@ export default function Companies() {
   // the companies' logos (12 Dec): shown as found, printed with their news when it has no photo, unless switched off
   const [logos, setLogos] = useState<Record<string, string>>({});
   const [logosOn, setLogosOn] = useState(true);
+  // the editor's own logos (12 Dec): given here, they win over Wikipedia's
+  const [ownLogos, setOwnLogos] = useState<Set<string>>(new Set());
+  const [saved, setSaved] = useState<Set<string>>(new Set());
+  const showLogo = (id: string, b: { url: string | null; own: boolean }) => {
+    setLogos((m) => { const n = { ...m }; if (b.url) n[id] = b.url; else delete n[id]; return n; });
+    setOwnLogos((x) => { const n = new Set(x); if (b.own) n.add(id); else n.delete(id); return n; });
+  };
+  const giveLogo = async (id: string, f: File | undefined) => {
+    if (!f) return;
+    try {
+      const base64 = await new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = () => bad(new Error(t("co.logoBad"))); r.readAsDataURL(f); });
+      showLogo(id, await call<{ url: string | null; own: boolean }>(`/api/companies/${encodeURIComponent(id)}/logo`, { json: { base64 } }));
+      toast(t("co.logoGiven"));
+    } catch { setError(t("co.logoBad")); }
+  };
+  const takeLogo = async (id: string) => {
+    try { showLogo(id, await call<{ url: string | null; own: boolean }>(`/api/companies/${encodeURIComponent(id)}/logo`, { method: "DELETE" })); toast(t("co.logoTaken")); }
+    catch (e) { setError((e as Error).message); }
+  };
   const switchLogos = async (on: boolean) => {
     setLogosOn(on);
     try { const b = await call<{ logosOn: boolean }>("/api/companies/logos", { json: { on } }); setLogosOn(b.logosOn); toast(t(b.logosOn ? "co.logosOnSaved" : "co.logosOffSaved")); }
@@ -34,7 +53,7 @@ export default function Companies() {
   };
   const showLimits = (l: Limits) => { setLimits({ perDay: String(l.perDay), kept: String(l.kept) }); setLimitsChanged(false); };
 
-  useEffect(() => { call<Book>("/api/companies").then((b) => { setList(withText(b.companies)); if (b.limits) showLimits(b.limits); setLogos(b.logos ?? {}); setLogosOn(b.logosOn !== false); }).catch((e) => setError(e.message)); }, []);
+  useEffect(() => { call<Book>("/api/companies").then((b) => { setList(withText(b.companies)); if (b.limits) showLimits(b.limits); setLogos(b.logos ?? {}); setOwnLogos(new Set(b.ownLogos ?? [])); setSaved(new Set(b.companies.map((x) => x.id))); setLogosOn(b.logosOn !== false); }).catch((e) => setError(e.message)); }, []);
   const setLimit = (k: "perDay" | "kept", v: string) => { setLimits((l) => ({ ...l!, [k]: v.replace(/[^0-9૦-૯]/g, "").replace(/[૦-૯]/g, (d) => String(d.charCodeAt(0) - 0x0ae6)) })); setLimitsChanged(true); };
   const saveLimits = async () => {
     setError("");
@@ -109,7 +128,14 @@ export default function Companies() {
               <label className={s.field}><span className={s.label}>{t("co.site")}</span>
                 <input className={s.input} placeholder="https://" value={c.site ?? ""} onChange={(e) => set(c.id, { site: e.target.value })} /></label>
               <div className={s.row} style={{ gridColumn: "1 / -1", justifyContent: "space-between" }}>
-                {logos[c.id] ? <img src={media(logos[c.id])} alt="" style={{ height: 32, border: "1px solid var(--line, #ddd)", borderRadius: 4 }} /> : <span className={s.faint}>{t("co.noLogo")}</span>}
+                <span className={s.row} style={{ gap: 8 }}>
+                  {logos[c.id] ? <img src={media(logos[c.id])} alt="" style={{ height: 32, border: "1px solid var(--line, #ddd)", borderRadius: 4 }} /> : <span className={s.faint}>{t("co.noLogo")}</span>}
+                  {saved.has(c.id) && <label className={s.faint} style={{ cursor: "pointer", textDecoration: "underline" }}>
+                    {t(logos[c.id] ? "co.logoChange" : "co.logoGive")}
+                    <input type="file" accept="image/jpeg,image/png" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; giveLogo(c.id, f); }} />
+                  </label>}
+                  {ownLogos.has(c.id) && <button type="button" className={s.faint} style={{ background: "none", border: 0, cursor: "pointer", textDecoration: "underline", padding: 0 }} onClick={() => takeLogo(c.id)}>{t("co.logoTake")}</button>}
+                </span>
                 <div className={s.segmented} role="group" aria-label={t("co.level")}>
                   <button aria-pressed={c.level === "high"} onClick={() => set(c.id, { level: "high" })}>{t("co.high")}</button>
                   <button aria-pressed={c.level === "normal"} onClick={() => set(c.id, { level: "normal" })}>{t("co.normal")}</button>
