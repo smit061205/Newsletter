@@ -485,6 +485,14 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
         pool = pool.map((s) => (ofCompany.includes(s.id) ? { ...s, keep: true } : s));
         log(`  the followed companies' news kept in: ${ofCompany.join(", ")}`);
       }
+      // local government's best few never held for room either (editorial/news.ts LOCAL, 13 Dec)
+      const { LOCAL } = await import("./editorial/news.ts");
+      const ofLocal = pool.filter((s, i) => i > 0 && s.local && !s.keep && !s.editorsColumn && !rankedByEditor.has(s.id) && !wordForWord(s) && !alwaysPrinted(s))
+        .sort((a, b) => a.priority - b.priority).slice(0, LOCAL.kept).map((s) => s.id);
+      if (ofLocal.length) {
+        pool = pool.map((s) => (ofLocal.includes(s.id) ? { ...s, keep: true } : s));
+        log(`  local government's news kept in: ${ofLocal.join(", ")}`);
+      }
     }
     // nothing that reads old the morning the paper is read (5 Nov: All India Radio's "the
     // cabinet meets today" and a US election's early leads, its result in another story
