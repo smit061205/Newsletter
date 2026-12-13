@@ -19,16 +19,26 @@ import { aboutText, companies, companyIn } from "./companies.ts";
 
 /** The most of the outlets' news written in one go. */
 const MOST = 16;
+/** Local government stories written a day, and how many of them always print (13 Dec, the developer: "add more local
+ * government coverage"; the best 2 always print: build.ts). */
+export const LOCAL = { perDay: 6, kept: 2 };
+const LOCAL_ABOUT = "the news of Gujarat's own government and its local bodies: the state government's decisions, schemes and works; " +
+  "the municipal corporations and municipalities (Ahmedabad, Surat, Vadodara, Rajkot, Gandhinagar, Bhavnagar, Jamnagar, Junagadh and the rest): " +
+  "their budgets, roads, water, drainage, housing, buses, cleanliness and works; district collectors, district and taluka panchayats, " +
+  "village panchayats and gram sabhas; development authorities; elections to these bodies; what they decided, built, opened, spent or announced " +
+  "for the people. Never crime, police cases, accidents, deaths, fires or court fights; never party politics alone";
 
 /** Up to `want` of the outlets' news written as the day's stories. `written`: how many; null with no AI key. */
 export async function writeNews(store: Store, date: string, want: number, log: (s: string) => void,
-                                opts: { companies?: boolean } = {}): Promise<{ written: number; cost: number } | null> {
+                                opts: { companies?: boolean; local?: boolean } = {}): Promise<{ written: number; cost: number } | null> {
   const outlets = profile.news;
   if (!outlets || want <= 0) return { written: 0, cost: 0 };
   // (the companies' news chosen as such: real news of theirs -- plans, investments, plants, jobs, results, deals --
   // not share tips or what a share did in a day)
   const news = opts.companies ? { ...outlets, id: "companies", title: "વેપાર-ઉદ્યોગ",
-    about: "the news of the big companies of India and Gujarat named in the items: their plans, investments, plants, jobs, results, products and deals, Gujarat's first; real news, never share tips, stock picks, price targets or what a share did in a day" } : outlets;
+    about: "the news of the big companies of India and Gujarat named in the items: their plans, investments, plants, jobs, results, products and deals, Gujarat's first; real news, never share tips, stock picks, price targets or what a share did in a day" }
+    // (`local`: Gujarat's government and its cities', districts' and villages' bodies, every day: 13 Dec)
+    : opts.local ? { ...outlets, id: "local", title: "ગુજરાત", about: LOCAL_ABOUT } : outlets;
   const key = env("OPENROUTER_API_KEY");
   if (!key) return null;
   const day = store.stories(date);
@@ -40,15 +50,15 @@ export async function writeNews(store: Store, date: string, want: number, log: (
   // (a company's news mostly comes in the business feeds: the 8-page paper's, read under its own day)
   const pool = opts.companies ? [...store.releases(newsDay(date)), ...store.releases(sectionsDay(date))] : store.releases(newsDay(date));
   const items = pool.filter((r) => !written.has(storyIdOf(r)) && !merged.has(r.id) && (!opts.companies || !!companyIn(aboutText(r), followed)));
-  if (!items.length) { log(opts.companies ? "  the companies: no new news of theirs" : "  the news outlets: nothing new to write"); return { written: 0, cost: 0 }; }
+  if (!items.length) { log(opts.companies ? "  the companies: no new news of theirs" : opts.local ? "  local government: no new news" : "  the news outlets: nothing new to write"); return { written: 0, cost: 0 }; }
   const candidates = items.map((r, k) => ({ id: storyIdOf(r), line: line(String(k + 1), r.office, r.headline, r.body) }));
   const have = day.map((s) => s.headline).filter(Boolean);
   // (a very short day wants more than a section page's nine: 28 Nov's pages were a third full)
-  const got = await pick(store, date, news, candidates.map((c) => c.line), candidates.map((c) => c.id), key, log, have, opts.companies ? want : Math.min(MOST, Math.max(9, want)));
+  const got = await pick(store, date, news, candidates.map((c) => c.line), candidates.map((c) => c.id), key, log, have, opts.companies || opts.local ? want : Math.min(MOST, Math.max(9, want)));
   let cost = got?.cost ?? 0;
   if (!got) return { written: 0, cost };
   const picks = got.picks.slice(0, want);
-  log(`  the news outlets: ${picks.length} of ${items.length} item(s) chosen`);
+  log(`  ${opts.local ? "local government" : "the news outlets"}: ${picks.length} of ${items.length} item(s) chosen`);
   const model = env("OPENROUTER_MODEL") ?? DEFAULT_MODEL;
   const stories = await Promise.all(picks.map(async (p, k): Promise<Story | null> => {
     const r = items.find((x) => storyIdOf(x) === p.id);
@@ -70,7 +80,8 @@ export async function writeNews(store: Store, date: string, want: number, log: (
       // (after the official news: a story the AI ranks higher still follows theirs)
       // (a followed company's news higher: a "high" one with the official news, 10 Dec)
       const co = companyIn(aboutText(report), followed);
-      return { ...w.story, date, priority: co ? (co.level === "high" ? 2 : 3) : k < 3 ? 4 : 5, page: null, photo: null, photos: [], caption: "",
+      return { ...w.story, date, priority: co ? (co.level === "high" ? 2 : 3) : opts.local ? (k < 2 ? 3 : 4) : k < 3 ? 4 : 5, page: null, photo: null, photos: [], caption: "",
+               ...(opts.local ? { local: true } : {}),
                ...(others.length ? { mergedFrom: [r.id, ...others.map((o) => o.id)] } : {}) };
     } catch (e) {
       log(`  ${r.headline.slice(0, 50)}: couldn't be written (${e instanceof Error ? e.message : e})`);

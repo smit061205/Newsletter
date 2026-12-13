@@ -244,6 +244,42 @@
         "lang": "en"
       },
       {
+        "id": "tv9-ahmedabad",
+        "name": "ટીવી9 ગુજરાતી: અમદાવાદ",
+        "url": "https://tv9gujarati.com/ahmedabad/feed",
+        "lang": "gu"
+      },
+      {
+        "id": "tv9-surat",
+        "name": "ટીવી9 ગુજરાતી: સુરત",
+        "url": "https://tv9gujarati.com/surat/feed",
+        "lang": "gu"
+      },
+      {
+        "id": "tv9-vadodara",
+        "name": "ટીવી9 ગુજરાતી: વડોદરા",
+        "url": "https://tv9gujarati.com/vadodara/feed",
+        "lang": "gu"
+      },
+      {
+        "id": "tv9-rajkot",
+        "name": "ટીવી9 ગુજરાતી: રાજકોટ",
+        "url": "https://tv9gujarati.com/rajkot/feed",
+        "lang": "gu"
+      },
+      {
+        "id": "tv9-gandhinagar",
+        "name": "ટીવી9 ગુજરાતી: ગાંધીનગર",
+        "url": "https://tv9gujarati.com/gandhinagar/feed",
+        "lang": "gu"
+      },
+      {
+        "id": "deshgujarat",
+        "name": "DeshGujarat",
+        "url": "https://www.deshgujarat.com/feed/",
+        "lang": "en"
+      },
+      {
         "id": "tv9-national",
         "name": "ટીવી9 ગુજરાતી: દેશ",
         "url": "https://tv9gujarati.com/national/feed",

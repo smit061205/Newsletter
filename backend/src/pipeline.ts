@@ -327,6 +327,22 @@ async function step(store: Store, date: string, name: StepName, say: (s: string)
           if (stopping) throw e;
           say(`  the companies' news couldn't be written (${e instanceof Error ? e.message : e})`);
         }
+        // local government's news, every day too (13 Dec, the developer: "add more local government coverage"): the
+        // state's, the cities' and the districts' own bodies, from the Gujarat and city feeds; the best 2 always print (build.ts)
+        const { LOCAL } = await import("./editorial/news.ts");
+        const localDone = store.setting<number>(`localNews|${date}`, 0);
+        if (localDone < LOCAL.perDay) try {
+          if (newsRead?.date === date) await newsRead.run;
+          newsRead = null;
+          const { ingestNews } = await import("./ingest/sections.ts");
+          await timed("the news outlets", () => ingestNews(store, date, say));
+          const { writeNews } = await import("./editorial/news.ts");
+          const got = await timed("local government's stories", () => writeNews(store, date, LOCAL.perDay - localDone, say, { local: true }));
+          if (got?.written) { store.putSetting(`localNews|${date}`, localDone + got.written); say(`local government: ${got.written} story(ies)`); }
+        } catch (e) {
+          if (stopping) throw e;
+          say(`  local government's news couldn't be written (${e instanceof Error ? e.message : e})`);
+        }
         // their logos, for their stories without a photo (ingest/logos.ts, 12 Dec): looked for once a company
         if (store.setting("companyLogos", true)) try {
           const { findLogos } = await import("./ingest/logos.ts");
