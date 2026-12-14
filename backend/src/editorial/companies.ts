@@ -223,7 +223,7 @@ function testsOf(list: Company[]) {
   const tests = list.map((c) => {
     const names = [c.name, c.gu, ...(c.also ?? [])].map((n) => n.trim()).filter((n) => n.length >= 2);
     const parts = names.map((n) => /[A-Za-z]/.test(n) ? `(?<![A-Za-z])${escape(n)}(?![A-Za-z])` : `(?<![\\u0A80-\\u0AFF])${escape(n)}(?![\\u0ACD])`);
-    return { re: new RegExp(parts.join("|"), "u"), of: new Map([[c.id, c]]) };
+    return { re: new RegExp(parts.join("|"), "gu"), of: new Map([[c.id, c]]) };
   });
   cache.set(list, tests);
   return tests;
@@ -231,14 +231,13 @@ function testsOf(list: Company[]) {
 
 /** The followed company a text is about (its headline and first lines), the "high" ones first: null if none. */
 export function companyIn(text: string, list: Company[]): Company | null {
-  let best: Company | null = null;
-  for (const t of testsOf(list)) {
-    if (!t.re.test(text)) continue;
-    const c = [...t.of.values()][0];
-    if (c.level === "high") return c;
-    best ??= c;
-  }
-  return best;
+  // each company's places in the text; one found only inside another's longer name isn't about it (14 Dec:
+  // "Kotak Mahindra Bank" printed Mahindra & Mahindra's logo)
+  const found = testsOf(list).map((t) => ({ c: [...t.of.values()][0], at: [...text.matchAll(t.re)].map((m) => [m.index!, m.index! + m[0].length] as const) }))
+    .filter((f) => f.at.length);
+  const all = found.flatMap((f) => f.at.map((a) => ({ c: f.c, a })));
+  const own = found.filter((f) => f.at.some(([x, y]) => !all.some((o) => o.c !== f.c && o.a[0] <= x && o.a[1] >= y && o.a[1] - o.a[0] > y - x)));
+  return own.find((f) => f.c.level === "high")?.c ?? own[0]?.c ?? null;
 }
 
 /** The text a story or report is judged by: its headline and sub-heading, and its first lines. */
