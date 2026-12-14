@@ -6,7 +6,7 @@
 //      word the company's own, Sumul's search finds Amul's article) and described as a company
 //   2. kept on Wikimedia Commons with a free licence (a logo kept on Wikipedia itself isn't free to print), its
 //      credit printed under it when the licence asks
-//   3. fetched 500 pixels wide and set in the middle of a white strip 600 x 200 pixels: it prints at most two
+//   3. fetched 500 pixels wide and set on a white strip 600 pixels wide cut close round it (14 Dec), 120 to 240 deep: it prints at most two
 //      columns wide and about 3 cm deep (layout/module.ts leastPpi), never blown up -- a round logo (Indian Oil's)
 //      as it was would print 11 cm tall
 //
@@ -16,7 +16,7 @@
 //
 // The editor may give a company's logo himself on the Companies screen (12 Dec): his wins over Wikipedia's, and
 // prints without a credit line.
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { MEDIA_DIR } from "../config.ts";
@@ -26,11 +26,11 @@ import { API, bare, get } from "./commons.ts";
 import { decodeEntities, imageSize } from "./pib.ts";
 import { allowed } from "./sections.ts";
 
-export interface Logo { url: string; licence: string; author: string; own?: boolean }
+export interface Logo { url: string; licence: string; author: string; own?: boolean; tight?: boolean }
 interface Kept { logo: Logo | null; why: string; at: string }
 
 const WIDE = 500;
-const STRIP = { width: 600, height: 200 };
+const STRIP = { width: 600, least: 120, most: 240, pad: 10 };
 const AGAIN_DAYS = 7;
 const FREE = /^(public domain|pd\b|cc0|cc[- ]by(-sa)?[- ]\d|godl)/i;
 const COMPANY = /compan|corporat|conglomerat|bank|manufactur|business|brand|cooperative|co-operative|dairy|firm|airline|maker|producer|provider|insurer|retailer|refin|enterprise|group|industr|limited|ltd|operator|chain|platform|utility|public sector/i;
@@ -47,12 +47,12 @@ export function keptLogo(store: Pick<Store, "setting">, c: Company): Logo | null
 export async function setOwnLogo(store: Store, id: string, raw: Uint8Array): Promise<Logo> {
   const size = imageSize(raw);
   if (!size) throw new Error("the logo is a JPEG or PNG");
-  const bytes = await onStrip(raw, true);
+  const bytes = await onStrip(raw);
   const dir = path.join(MEDIA_DIR, "logos");
   await mkdir(dir, { recursive: true });
   const out = `own-${id.replace(/[^a-z0-9-]/gi, "")}-${createHash("sha1").update(raw).digest("hex").slice(0, 8)}.png`;
   await writeFile(path.join(dir, out), bytes);
-  const logo: Logo = { url: `/media/logos/${out}`, licence: "", author: "", own: true };
+  const logo: Logo = { url: `/media/logos/${out}`, licence: "", author: "", own: true, tight: true };
   store.putSetting(ownKey(id), logo);
   return logo;
 }
@@ -67,8 +67,13 @@ export async function findLogos(store: Store, stories: Pick<Story, "headline" | 
   for (const s of stories) { const c = companyIn(aboutText(s), list); if (c) wanted.set(c.id, c); }
   let found = 0;
   for (const c of wanted.values()) {
-    if (store.setting<Logo | null>(ownKey(c.id), null)) continue; // (the editor gave it)
+    const own = store.setting<Logo | null>(ownKey(c.id), null);
+    if (own) { // (the editor gave it)
+      if (!own.tight) { const t = await tighten(own).catch(() => null); if (t) store.putSetting(ownKey(c.id), t); }
+      continue;
+    }
     const had = store.setting<Kept | null>(keyOf(c), null);
+    if (had?.logo && !had.logo.tight) { const t = await tighten(had.logo).catch(() => null); if (t) store.putSetting(keyOf(c), { ...had, logo: t }); continue; }
     if (had && (had.logo || Date.now() - Date.parse(had.at) < AGAIN_DAYS * 86_400_000)) continue;
     const got = await find(c).catch((e: unknown) => ({ logo: null, why: `couldn't be looked for (${e instanceof Error ? e.message : e})` }));
     store.putSetting(keyOf(c), { ...got, at: new Date().toISOString() } satisfies Kept);
@@ -125,26 +130,60 @@ async function find(c: Company): Promise<{ logo: Logo | null; why: string }> {
   await mkdir(dir, { recursive: true });
   const out = `${c.id.replace(/[^a-z0-9-]/gi, "")}-${createHash("sha1").update(name).digest("hex").slice(0, 8)}.png`;
   await writeFile(path.join(dir, out), bytes);
-  return { logo: { url: `/media/logos/${out}`, licence, author }, why: "" };
+  return { logo: { url: `/media/logos/${out}`, licence, author, tight: true }, why: "" };
 }
 
-/** The logo in the middle of a white strip 600 x 200 pixels (the engine's own browser draws it: browser.ts). */
-async function onStrip(logo: Uint8Array, fill = false): Promise<Uint8Array> {
+/** The logo on a white strip 600 pixels wide, cut close round it (14 Dec, the developer: "a lot of space between logo
+ *  and text"): the white or clear margins of its own picture taken off, then set full width with a thin margin, the
+ *  strip as deep as the logo needs, 120 to 240 pixels (a round or tall logo narrower in the middle, never printed
+ *  tall). The engine's own browser draws it (browser.ts). */
+async function onStrip(logo: Uint8Array): Promise<Uint8Array> {
   const { acquireBrowser, releaseBrowser } = await import("../browser.ts");
   const browser = await acquireBrowser();
   try {
-    const context = await browser.newContext({ viewport: { width: STRIP.width, height: STRIP.height }, deviceScaleFactor: 1 });
+    const context = await browser.newContext({ viewport: { width: STRIP.width, height: STRIP.most }, deviceScaleFactor: 1 });
     try {
       const page = await context.newPage();
       const type = logo[0] === 0x89 ? "image/png" : "image/jpeg";
-      await page.setContent(`<body style="margin:0;background:#fff"><div style="width:${STRIP.width}px;height:${STRIP.height}px;display:flex;align-items:center;justify-content:center">` +
-        `<img src="data:${type};base64,${Buffer.from(logo).toString("base64")}" style="${fill
-          // (the editor's: as big as fits, whatever size he gave)
-          ? `width:${STRIP.width * 0.9}px;height:${STRIP.height * 0.85}px;object-fit:contain`
-          : `max-width:${STRIP.width * 0.9}px;max-height:${STRIP.height * 0.85}px`}"></div></body>`);
-      await page.locator("img").evaluate((i: HTMLImageElement) => i.decode());
-      return new Uint8Array(await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: STRIP.width, height: STRIP.height } }));
+      await page.setContent(`<body style="margin:0;background:#fff"><img src="data:${type};base64,${Buffer.from(logo).toString("base64")}"></body>`);
+      const url = await page.locator("img").evaluate(async (img: HTMLImageElement, k) => {
+        await img.decode();
+        const w = img.naturalWidth, h = img.naturalHeight;
+        const src = document.createElement("canvas");
+        src.width = w; src.height = h;
+        const g = src.getContext("2d")!;
+        g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, w, h).data;
+        let x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          if (d[i] < 235 || d[i + 1] < 235 || d[i + 2] < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        }
+        if (x1 < 0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }
+        const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+        let scale = (k.width - 2 * k.pad) / cw;
+        if (ch * scale + 2 * k.pad > k.most) scale = (k.most - 2 * k.pad) / ch;
+        const H = Math.round(Math.min(k.most, Math.max(k.least, ch * scale + 2 * k.pad)));
+        const out = document.createElement("canvas");
+        out.width = k.width; out.height = H;
+        const o = out.getContext("2d")!;
+        o.fillStyle = "#fff"; o.fillRect(0, 0, k.width, H);
+        o.imageSmoothingQuality = "high";
+        o.drawImage(src, x0, y0, cw, ch, (k.width - cw * scale) / 2, (H - ch * scale) / 2, cw * scale, ch * scale);
+        return out.toDataURL("image/png");
+      }, STRIP);
+      return new Uint8Array(Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
     } finally { await context.close(); }
   } finally { releaseBrowser(); }
+}
+
+/** A logo drawn before 14 Dec (on the old roomy strip) cut close again from its own file; true when redrawn. */
+async function tighten(logo: Logo): Promise<Logo | null> {
+  const file = path.join(MEDIA_DIR, "logos", path.basename(logo.url));
+  const raw = await readFile(file).catch(() => null);
+  if (!raw) return null;
+  const out = path.basename(file).replace(/\.png$/, "-t.png");
+  await writeFile(path.join(MEDIA_DIR, "logos", out), await onStrip(new Uint8Array(raw)));
+  return { ...logo, url: `/media/logos/${out}`, tight: true };
 }
 
