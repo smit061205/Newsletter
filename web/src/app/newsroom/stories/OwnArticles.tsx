@@ -38,6 +38,7 @@ export function OwnArticles() {
     try {
       const articles = await Promise.all(arts.map(async (a) => ({
         titles: lines(a.titles), decks: lines(a.decks), bodies: lines(a.bodies),
+        ...(a.page ? { page: a.page, front: a.page === 1 } : {}),
         photos: await Promise.all(a.pics.map(async (p) => ("url" in p ? { url: p.url } : { name: p.file.name, base64: await toBase64(p.file) }))),
       })));
       const got = await call<{ saved?: boolean; rebuilding?: string; waitingFor?: string }>(`/api/issues/${date}/articles`, { json: { articles } });

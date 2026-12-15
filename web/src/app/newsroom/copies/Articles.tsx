@@ -119,10 +119,11 @@ export function Articles({ arts, onChange, disabled, count, single }: { arts: Ar
               <span>{t("copies.extra.exact")}</span></label>}
             {!single && <span className={s.faint}>{t(a.exact ? "copies.extra.exactNote" : a.must || a.page ? "copies.extra.whole" : "copies.extra.shortened")}</span>}
             {/* (the page it goes on in every copy: the developer, 8 Dec the front page, 9 Dec any page) */}
-            {!single && <label className={s.field}><span className={s.label}>{t("copies.extra.page")}</span>
+            {/* (the day's paper's own too: 15 Dec, the developer, "the same power ... as in copy") */}
+            {<label className={s.field}><span className={s.label}>{t(single ? "articles.page" : "copies.extra.page")}</span>
               <select className={s.select} value={a.page ?? 0} disabled={disabled}
                       onChange={(e) => { const page = Number(e.target.value); set(i, { ...a, front: page === 1, page: page || undefined }); }}>
-                <option value={0}>{t("copies.extra.pageAny")}</option>
+                <option value={0}>{t(single ? "articles.pageAny" : "copies.extra.pageAny")}</option>
                 {[1, 2, 3, 4].map((p) => <option key={p} value={p}>{t("copies.extra.pageN", { n: num(lang, p) })}</option>)}
               </select></label>}
             {list(i, "decks", "copies.extra.deck", "copies.extra.addDeck", 0)}
