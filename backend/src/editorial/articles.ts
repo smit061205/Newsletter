@@ -161,6 +161,8 @@ export function paperArticleStories(date: string): Story[] {
     const photo = photos[0] ?? null;
     return { id: `z-paper-${i + 1}`, releaseId: null, date, kicker: "", headline: unmarked(a.titles[0] ?? "").trim(), deck: unmarked(a.decks[0] ?? "").trim(),
              bodies: { long: body, medium: body, short: body }, priority: 2, page: null, photo, photos, caption: "",
-             source: "fixed:paper", model: "as-is", needsReview: false };
+             source: "fixed:paper", model: "as-is", needsReview: false,
+             // (the page the editor chose for it, as a copy's article: 15 Dec, the developer, "the same power as in copies")
+             ...(a.front ? { front: true } : a.page && a.page > 1 ? { onPage: a.page } : {}) };
   });
 }
