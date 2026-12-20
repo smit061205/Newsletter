@@ -111,8 +111,6 @@ async function sharpPhotos(pool: Story[]): Promise<Set<string>> {
 }
 /** Letters a story may lose to the fonts (a stray sign) before it's left out (a word in another script). */
 const LOST_MOST = 3;
-/** Under a company's logo whose licence asks for a credit. */
-const LOGO_CREDIT = "લોગો: ";
 /** Stories weighed for each page at most, the likeliest first (a page prints 5 to 10). */
 const POOL_PER_PAGE = 15;
 /** Most important first; of equal rank, one with a photo first (28 Oct: the
@@ -833,7 +831,6 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
     // above), the editor's column, his Telegram news or a customer's article; a company's logo once in the paper
     if (store.setting("companyLogos", true)) {
       const { keptLogo } = await import("./ingest/logos.ts");
-      const { creditOf } = await import("./ingest/commons.ts");
       const followed = companies(store);
       const shown = new Set<string>();
       let n = 0;
@@ -842,11 +839,11 @@ export async function buildIssue(store: Store, date: string, opts: Opts): Promis
         if (s.photo || s.editorsColumn || alwaysPrinted(s) || wordForWord(s)) continue;
         const c = companyIn(aboutText(s), followed);
         const logo = c && !shown.has(c.id) ? keptLogo(store, c) : null;
-        if (!c || !logo) continue;
+        // no credit line under a logo (20 Dec, the developer: "remove the credits for the logo for every company"):
+        // one whose licence asks for its author's name (CC BY, CC BY-SA) isn't printed, unless the editor gave it
+        if (!c || !logo || (!logo.own && (logo.author || !/^(public domain|pd\b|cc0|godl)/i.test(logo.licence)))) continue;
         shown.add(c.id);
-        // (the credit its licence asks for, under it; a free one, none)
-        const credit = !logo.own && (logo.author || !/^(public domain|pd\b|cc0|godl)/i.test(logo.licence)) ? `${LOGO_CREDIT}${await creditOf(store, { url: logo.url, author: logo.author, licence: logo.licence })}` : "";
-        pool[i] = { ...s, photo: logo.url, photos: [logo.url], caption: credit, logo: true };
+        pool[i] = { ...s, photo: logo.url, photos: [logo.url], caption: "", logo: true };
         n++;
       }
       if (n) log(`  ${n} company story(ies) with the company's logo`);
